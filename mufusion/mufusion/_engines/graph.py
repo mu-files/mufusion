@@ -996,14 +996,106 @@ def _run_op_arrays(
     output: Optional[np.ndarray] = None,
 ) -> None:
     """Run ``op_arrays`` as one engine call that writes ``root``."""
+    if engine_timing < EngineTiming.SEGMENTS:
+        get_default_engine().execute(op_arrays, values, root, output=output)
+        return
     parent = PerfTimer.current()
     timing = PerfTimer.inactive
-    if parent is not None and get_engine_timing() >= EngineTiming.SEGMENTS:
+    if parent is not None:
         timing = parent.start_step("graph_compute")
     try:
         get_default_engine().execute(op_arrays, values, root, output=output)
     finally:
         timing.close()
+
+
+def _sources_only(node: OpNode) -> bool:
+    """True when every input of ``node`` is a source array.
+
+    The graph is then this one op. A source has no node, so the op cannot
+    be part of a cycle and there is no order to find.
+    """
+    for inp in node.inputs:
+        if inp._node is not None:
+            return False
+    return True
+
+
+def _source_values(node: OpNode) -> Dict[int, np.ndarray]:
+    """The pixels of ``node``'s inputs, one entry per array."""
+    values: Dict[int, np.ndarray] = {}
+    for inp in node.inputs:
+        if inp._data is None:
+            raise ValueError("source Array has no data")
+        values[id(inp)] = inp._data
+    return values
+
+
+def _ordered_ops(
+    root: Array, force_recompute: bool
+) -> Tuple[Dict[int, np.ndarray], List[Array]]:
+    """``root``'s ops in dependency order, and the pixels already computed.
+
+    A source's pixels are included. An op realized earlier is included
+    too, unless ``force_recompute`` drops that cache. The walk raises
+    when an op reads itself, through any chain of inputs.
+    """
+    values: Dict[int, np.ndarray] = {}
+    op_arrays: List[Array] = []
+    done: set[int] = set()
+    visiting: set[int] = set()
+    stack: List[Array] = [root]
+    while stack:
+        current = stack[-1]
+        tid = id(current)
+        if tid in done:
+            stack.pop()
+            continue
+        if current._node is None:
+            if current._data is None:
+                raise ValueError("source Array has no data")
+            values[tid] = current._data
+            done.add(tid)
+            stack.pop()
+            continue
+        if tid not in visiting:
+            visiting.add(tid)
+            for inp in reversed(current._node.inputs):
+                inp_id = id(inp)
+                if inp_id in visiting and inp_id not in done:
+                    raise ValueError("cycle detected in compute graph")
+                if inp_id not in done:
+                    stack.append(inp)
+            continue
+        op_arrays.append(current)
+        if current._data is not None and not force_recompute:
+            values[tid] = current._data
+        visiting.remove(tid)
+        done.add(tid)
+        stack.pop()
+    return values, op_arrays
+
+
+def _store_result(
+    root: Array,
+    requested: Array,
+    bound: Optional[np.ndarray],
+    values: Dict[int, np.ndarray],
+    out: Optional[np.ndarray],
+    force_recompute: bool,
+) -> np.ndarray:
+    """Keep or copy the pixels ``values`` holds for ``root``."""
+    root_pixels = values.get(id(root))
+    if root_pixels is None:
+        raise RuntimeError("realize finished without materializing root")
+    if bound is None and root is requested:
+        root._data = _seal_ndarray(root_pixels)
+        return _result(_as_numpy_shape(root), out)
+    if force_recompute:
+        requested._data = None
+    if bound is not None:
+        return out
+    return _result(root_pixels.reshape(root.meta.shape), out)
 
 
 def realize(
@@ -1076,55 +1168,17 @@ def realize(
         root._data = _seal_ndarray(np.reshape(source._data, root.meta.buffer_shape))
         return _result(_as_numpy_shape(root), out)
 
-    values: Dict[int, np.ndarray] = {}
-    op_arrays: List[Array] = []
-    done: set[int] = set()
-    visiting: set[int] = set()
-    stack: List[Array] = [root]
-    while stack:
-        current = stack[-1]
-        tid = id(current)
-        if tid in done:
-            stack.pop()
-            continue
-        if current._node is None:
-            if current._data is None:
-                raise ValueError("source Array has no data")
-            values[tid] = current._data
-            done.add(tid)
-            stack.pop()
-            continue
-        if tid not in visiting:
-            visiting.add(tid)
-            for inp in reversed(current._node.inputs):
-                inp_id = id(inp)
-                if inp_id in visiting and inp_id not in done:
-                    raise ValueError("cycle detected in compute graph")
-                if inp_id not in done:
-                    stack.append(inp)
-            continue
-        op_arrays.append(current)
-        if current._data is not None and not force_recompute:
-            values[tid] = current._data
-        visiting.remove(tid)
-        done.add(tid)
-        stack.pop()
-    if not op_arrays:
-        return _result(_as_numpy_shape(root), out)
+    node = root._node
+    if node is not None and _sources_only(node):
+        values = _source_values(node)
+        op_arrays = [root]
+    else:
+        values, op_arrays = _ordered_ops(root, force_recompute)
+        if not op_arrays:
+            return _result(_as_numpy_shape(root), out)
 
     _run_op_arrays(op_arrays, values, root, output=bound)
-
-    root_pixels = values.get(id(root))
-    if root_pixels is None:
-        raise RuntimeError("realize finished without materializing root")
-    if bound is None and root is requested:
-        root._data = _seal_ndarray(root_pixels)
-        return _result(_as_numpy_shape(root), out)
-    if force_recompute:
-        requested._data = None
-    if bound is not None:
-        return out
-    return _result(root_pixels.reshape(root.meta.shape), out)
+    return _store_result(root, requested, bound, values, out, force_recompute)
 
 
 def _as_numpy_shape(array: Array) -> np.ndarray:
@@ -1172,8 +1226,6 @@ def _prepare_output(root: Array, out: np.ndarray) -> Tuple[Array, Optional[np.nd
     """
     if _engine_can_write(root.meta, out):
         return root, out
-    from .core.binding import bound_output
-
     laid = bound_output(root, out)
     return laid if laid is not None else (root, None)
 
@@ -1186,6 +1238,13 @@ def _engine_can_write(meta: ArrayMeta, out: np.ndarray) -> bool:
     """
     if out.dtype != meta.dtype or tuple(out.shape) != meta.buffer_shape:
         return False
-    from .core.binding import is_bindable
-
     return is_bindable(out, meta.channel_axis)
+
+
+# Imported here so this module has already defined the names engine.py
+# imports from it. Loading core loads the binary, so import mufusion
+# loads the engine and the first realize imports nothing.
+from .core.binding import bound_output, is_bindable
+from .core.engine import CoreEngine as _CoreEngine
+
+_default_engine = _CoreEngine()

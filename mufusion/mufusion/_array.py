@@ -15,8 +15,16 @@ from numpy.lib.array_utils import normalize_axis_index, normalize_axis_tuple
 from numpy.typing import DTypeLike
 
 
-def _base_chain(arr: np.ndarray) -> list[np.ndarray]:
-    """``arr`` then every ndarray along ``.base``."""
+def _base_chain(arr: np.ndarray | None) -> list[np.ndarray]:
+    """``arr`` then every ndarray along ``.base``.
+
+    ``None`` is an empty chain. An array whose ``.base`` is ``None`` is
+    that one array.
+    """
+    if arr is None:
+        return []
+    if arr.base is None:
+        return [arr]
     chain: list[np.ndarray] = []
     seen: set[int] = set()
     current: Any = arr
@@ -1297,8 +1305,16 @@ def _elementwise(name: str, first: "Array", second: "Array") -> "Array":
         if name == "maximum":
             return _graph_op("logical_or", first, second)
         raise NotImplementedError(f"{name} of two bools is not supported")
+    # Two arrays of one dtype need no promotion. divide's float result is
+    # the op's output dtype, not a cast of the inputs.
+    if first.dtype is second.dtype:
+        return _graph_op(name, first, second)
     dtype = supported_dtype(np.result_type(first.dtype, second.dtype))
-    return _graph_op(name, first.astype(dtype), second.astype(dtype))
+    if first.dtype is not dtype:
+        first = first.astype(dtype)
+    if second.dtype is not dtype:
+        second = second.astype(dtype)
+    return _graph_op(name, first, second)
 
 
 def _expand_pad(
@@ -3828,6 +3844,8 @@ class Array:
         flip of it, a shifted read). Realizing it first keeps one computed
         copy.
         """
+        # graph.py imports this module while it is still loading, so this
+        # import waits until a call, when that module has finished.
         from ._engines.graph import realize
 
         return realize(self, force_recompute=force_recompute, out=out)

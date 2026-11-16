@@ -9,7 +9,8 @@ from typing import TYPE_CHECKING, Any, Dict, List
 import numpy as np
 
 from ..._timing import PerfTimer
-from ..graph import EngineTiming, check_engine_layout, get_engine_timing
+from ..graph import EngineTiming, get_engine_timing
+from . import _engine_load
 
 if TYPE_CHECKING:
     from ..._array import Array
@@ -78,8 +79,6 @@ class CoreEngine:
         ``output``, when given, is the buffer for ``root``. It already has
         ``root``'s buffer shape, dtype, and a layout this engine can bind.
         """
-        from . import _engine_load
-
         produced = {id(t) for t in nodes}
         input_arrays: List["Array"] = []
         seen_in: set[int] = set()
@@ -116,7 +115,6 @@ class CoreEngine:
         array_descs = []
         for t in all_arrays:
             m = t.meta
-            check_engine_layout(m)
             if m.size == 0:
                 raise NotImplementedError(
                     f"CoreEngine cannot run an array of shape {m.shape}; an empty "
