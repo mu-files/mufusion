@@ -7,6 +7,7 @@ import pytest
 
 import mufusion as mu
 from mufusion._array import Array
+from mufusion._engines.build import infer_out_meta
 from mufusion._engines.ops import OPS_BY_NAME
 from mufusion._engines.tools.gen_ops import validate_ops
 
@@ -155,7 +156,7 @@ _OPS_WITH_OWN_PLACEMENT = {
 def test_only_the_listed_ops_set_their_own_placement():
     """An op added with its own output meta has to be added to the list,
     after checking that it means to change the placement."""
-    own = {name for name, op in OPS_BY_NAME.items() if op._infer_meta is not None}
+    own = {name for name, op in OPS_BY_NAME.items() if op.geometry is not None}
     assert own == _OPS_WITH_OWN_PLACEMENT
 
 
@@ -175,7 +176,7 @@ def _offset_inputs(channels):
     sorted(
         name
         for name, op in OPS_BY_NAME.items()
-        if op._infer_meta is None and op._n_inputs >= 1
+        if op.geometry is None and op.n_inputs >= 1
     ),
 )
 def test_an_op_without_its_own_placement_keeps_its_inputs(name):
@@ -183,9 +184,9 @@ def test_an_op_without_its_own_placement_keeps_its_inputs(name):
     input's origin, canvas and ``oob_valid``, so a later op that reads
     pixel positions measures them as on the input."""
     op = OPS_BY_NAME[name]
-    channels = op._in_channels[0] or 3
+    channels = op.in_channels[0] or 3
     attrs = {"dest_dtype": "float32", "columns": 3}
     for kind, x in _offset_inputs(channels).items():
-        out = op.infer_out_meta(x, attrs)
+        out = infer_out_meta(op, x, attrs)
         placement = (out.origin, out.canvas, out.oob_valid)
         assert placement == (x.meta.origin, x.meta.canvas, x.meta.oob_valid), kind

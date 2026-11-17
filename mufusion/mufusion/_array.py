@@ -8,47 +8,16 @@ import operator
 from dataclasses import dataclass, replace
 from math import ceil as math_ceil
 from math import isfinite, prod
-from typing import TYPE_CHECKING, Any, Callable, Optional, Sequence, Tuple
+from typing import Any, Callable, Optional, Sequence, Tuple
 
 import numpy as np
 from numpy.lib.array_utils import normalize_axis_index, normalize_axis_tuple
 from numpy.typing import DTypeLike
 
+from ._engines.build import OpNode, op
+from ._engines.ops import catalog_op
 
-def _base_chain(arr: np.ndarray | None) -> list[np.ndarray]:
-    """``arr`` then every ndarray along ``.base``.
-
-    ``None`` is an empty chain. An array whose ``.base`` is ``None`` is
-    that one array.
-    """
-    if arr is None:
-        return []
-    if arr.base is None:
-        return [arr]
-    chain: list[np.ndarray] = []
-    seen: set[int] = set()
-    current: Any = arr
-    while isinstance(current, np.ndarray) and id(current) not in seen:
-        seen.add(id(current))
-        chain.append(current)
-        current = current.base
-    return chain
-
-
-def _seal_ndarray(arr: np.ndarray) -> np.ndarray:
-    """Mark ``arr`` and every ndarray along ``.base`` read-only. Do not copy."""
-    arr = np.asarray(arr)
-    for current in _base_chain(arr):
-        if current.flags.writeable:
-            current.setflags(write=False)
-    return arr
-
-
-if TYPE_CHECKING:
-    from ._engines.graph import OpNode
-
-
-# The dtypes an Array can hold.
+# The dtypes an array can hold.
 SUPPORTED_DTYPES = tuple(
     np.dtype(t) for t in (np.float32, np.float16, np.uint8, np.uint16, np.bool_)
 )
@@ -57,7 +26,7 @@ _SUPPORTED_DTYPE_NAMES = ", ".join(dtype.name for dtype in SUPPORTED_DTYPES)
 
 def supported_dtype(value: DTypeLike) -> np.dtype:
     """``value`` (a dtype, scalar type, or string such as ``"f4"``) as a
-    native-byte-order ``np.dtype`` that an Array can hold.
+    native-byte-order ``np.dtype`` that an array can hold.
 
     An unsupported dtype raises ``ValueError`` with a message that says how
     to convert the input. No input is converted automatically.
@@ -93,6 +62,35 @@ def supported_dtype(value: DTypeLike) -> np.dtype:
     raise ValueError(
         f"dtype {dtype} is not supported. Supported dtypes: {_SUPPORTED_DTYPE_NAMES}."
     )
+
+
+def _base_chain(arr: np.ndarray | None) -> list[np.ndarray]:
+    """``arr`` then every ndarray along ``.base``.
+
+    ``None`` is an empty chain. An array whose ``.base`` is ``None`` is
+    that one array.
+    """
+    if arr is None:
+        return []
+    if arr.base is None:
+        return [arr]
+    chain: list[np.ndarray] = []
+    seen: set[int] = set()
+    current: Any = arr
+    while isinstance(current, np.ndarray) and id(current) not in seen:
+        seen.add(id(current))
+        chain.append(current)
+        current = current.base
+    return chain
+
+
+def _seal_ndarray(arr: np.ndarray) -> np.ndarray:
+    """Mark ``arr`` and every ndarray along ``.base`` read-only. Do not copy."""
+    arr = np.asarray(arr)
+    for current in _base_chain(arr):
+        if current.flags.writeable:
+            current.setflags(write=False)
+    return arr
 
 
 # An array argument: an ``Array``, or an ndarray that is ingested with ``Array(...)``.
@@ -353,8 +351,6 @@ def logical_xor(x1: ArrayLike, x2: ArrayLike) -> "Array":
 def logical_not(x: ArrayLike) -> "Array":
     """NumPy's ``logical_not``. Nonzero is false, including NaN and inf.
     ``+0`` and ``-0`` are true. The result is bool."""
-    from ._engines.graph import op
-
     return op("logical_not", _logical_operand(x))
 
 
@@ -548,8 +544,6 @@ def arctan2(x1: ArithmeticOperand, x2: ArithmeticOperand) -> "Array":
     Python ``float`` beside an integer gives float32, where NumPy gives
     float64.
     """
-    from ._engines.graph import op
-
     dtype = _arctan2_dtype(x1, x2)
     d1 = None if type(x1) in (int, float, bool) else _operand_dtype(x1, None)
     d2 = None if type(x2) in (int, float, bool) else _operand_dtype(x2, None)
@@ -604,8 +598,6 @@ def negative(x: ArrayLike) -> "Array":
             "boolean negative, the `-` operator, is not supported, use "
             "the `~` operator or the logical_not function instead"
         )
-    from ._engines.graph import op
-
     return op("negative", x)
 
 
@@ -633,14 +625,14 @@ def maximum(x1: ArithmeticOperand, x2: ArithmeticOperand) -> "Array":
 
 def _minimum(x1: ArithmeticOperand, x2: ArithmeticOperand) -> "Array":
     if isinstance(x1, Array):
-        return x1._scalar_op("minimum_scalar", x2)
-    return x2._scalar_op("minimum_scalar", x1)
+        return x1._scalar_op("minimum_scalar", "minimum", x2)
+    return x2._scalar_op("minimum_scalar", "minimum", x1)
 
 
 def _maximum(x1: ArithmeticOperand, x2: ArithmeticOperand) -> "Array":
     if isinstance(x1, Array):
-        return x1._scalar_op("maximum_scalar", x2)
-    return x2._scalar_op("maximum_scalar", x1)
+        return x1._scalar_op("maximum_scalar", "maximum", x2)
+    return x2._scalar_op("maximum_scalar", "maximum", x1)
 
 
 _MISSING = object()
@@ -723,8 +715,6 @@ def round(x: ArrayLike, decimals: int = 0) -> "Array":
         return x
     if decimals == 0:
         return rint(x)
-    from ._engines.graph import op
-
     return op("round", x, decimals=decimals)
 
 
@@ -752,8 +742,6 @@ def power(
     ``float`` beside an integer gives float32, where NumPy gives float64,
     the same difference as ``uint8 * 2.0``.
     """
-    from ._engines.graph import op
-
     dtype = _binary_result_dtype(np.power, base, exponent)
     if dtype == np.float64 and float in (type(base), type(exponent)):
         dtype = np.dtype(np.float32)
@@ -846,8 +834,6 @@ def _matmul_constant(operand: Any, index: int) -> np.ndarray:
 
 def _matmul_array_first(array: "Array", matrix: np.ndarray) -> "Array":
     """``array @ matrix``: each pixel's channels times ``matrix``."""
-    from ._engines.graph import op
-
     meta = array.meta
     input_channels = array.shape[-1]
     if matrix.shape[0] != input_channels:
@@ -925,9 +911,7 @@ def _matmul_matrix_first(matrix: np.ndarray, array: "Array") -> "Array":
 
 def _color_model_name(value: Any, key: str) -> str:
     """``value`` as the ``key`` model name, or the catalog's rejection."""
-    from ._engines.ops import OPS_BY_NAME
-
-    specs = OPS_BY_NAME["convert_colormodel"]._attr_specs
+    specs = catalog_op("convert_colormodel").attr_specs
     allowed = next(spec["values"] for spec in specs if spec["key"] == key)
     if not isinstance(value, str):
         raise TypeError(f"attr {key!r} must be a str")
@@ -961,8 +945,6 @@ def convert_colormodel(src: ArrayLike, src_model: str, dst_model: str) -> "Array
 
     YUV, YCrCb, HSV, and HLS are named and not computed yet.
     """
-    from ._engines.graph import op
-
     src_name = _color_model_name(src_model, "src_model")
     dst_name = _color_model_name(dst_model, "dst_model")
     array = src if isinstance(src, Array) else Array(np.asarray(src))
@@ -985,16 +967,47 @@ def convert_colormodel(src: ArrayLike, src_model: str, dst_model: str) -> "Array
     return op("convert_colormodel", array, src_model=src_name, dst_model=dst_name)
 
 
-# The scalar op and the op between two arrays for each operator.
-_ELEMENTWISE_OPS = {
-    "add_scalar": "add",
-    "sub_scalar": "subtract",
-    "mul_scalar": "multiply",
-    "div_scalar": "divide",
-    "floor_div_scalar": "floor_divide",
-    "minimum_scalar": "minimum",
-    "maximum_scalar": "maximum",
-}
+def _engine_readable(meta: ArrayMeta) -> bool:
+    """True when the engine reads an array of ``meta`` from its shape.
+
+    The same rule as the node builder. A rank below 3 has no channel
+    axis. A 3-axis array is channels-last or channels-first. A 4-axis stack
+    is ``(N, H, W, C)``.
+    """
+    ndim = len(meta.shape)
+    if ndim < 3:
+        return True
+    axis = meta.channel_axis
+    if ndim == 3:
+        return axis != 1
+    return axis == 3
+
+
+def _same_shape_binary(name: str, left: "Array", right: "Array") -> Optional["Array"]:
+    """``name`` when ``left`` and ``right`` share a shape, a dtype, and a
+    layout the engine reads, and the op writes ``left``'s meta.
+
+    ``None`` otherwise, so the caller keeps the general path: a broadcast,
+    a dtype promotion, a bool, an empty array, or a layout the engine does
+    not read.
+    """
+    engine_op = catalog_op(name)
+    if engine_op is None or not engine_op.writes_input_meta():
+        return None
+    op_name = engine_op.meta.name
+    meta = left._meta
+    other = right._meta
+    if (
+        meta.shape != other.shape
+        or meta.dtype is not other.dtype
+        or meta.dtype.kind == "b"
+        or (meta.channel_axis == 0) != (other.channel_axis == 0)
+        or 0 in meta.shape
+        or not _engine_readable(meta)
+        or not _engine_readable(other)
+    ):
+        return None
+    return Array(_meta=meta, _node=OpNode(op_name, (left, right), None, meta))
 
 
 def _scalar_values(
@@ -1092,8 +1105,6 @@ def _operand_array(value: Any, dtype: np.dtype) -> "Array":
 
 
 def _float_unary(name: str, x: ArrayLike) -> "Array":
-    from ._engines.graph import op
-
     if not isinstance(x, Array):
         x = Array(np.asarray(x))
     return op(name, x)
@@ -1101,8 +1112,6 @@ def _float_unary(name: str, x: ArrayLike) -> "Array":
 
 def _copy_integral_unary(name: str, x: ArrayLike) -> "Array":
     """``name`` of ``x``. A bool or integer array is returned unchanged."""
-    from ._engines.graph import op
-
     if not isinstance(x, Array):
         x = Array(np.asarray(x))
     if x.dtype.kind != "f":
@@ -1144,8 +1153,6 @@ def _bitwise_binary(name: str, ufunc: Any, x1: Any, x2: Any) -> "Array":
     ``TypeError``, NumPy's own. The result dtype is known before either
     operand is stored, so an int64 operand is refused rather than ingested.
     """
-    from ._engines.graph import op
-
     result = _binary_result_dtype(ufunc, x1, x2)
     shift = ufunc in (np.left_shift, np.right_shift)
     if shift:
@@ -1173,8 +1180,6 @@ def _bitwise_unary(name: str, ufunc: Any, x: Any) -> "Array":
 
     A float raises ``TypeError``, NumPy's own. ``bitwise_count`` writes uint8.
     """
-    from ._engines.graph import op
-
     dtype = _operand_dtype(x, None)
     ufunc(np.empty(0, dtype))
     if dtype not in (
@@ -1195,8 +1200,6 @@ def _logical_binary(name: str, x1: Any, x2: Any) -> "Array":
     Both are read at the dtype ``np.result_type`` picks, so a nonzero test
     of the stored values matches NumPy. The result is bool.
     """
-    from ._engines.graph import op
-
     first = _logical_operand(x1)
     second = _logical_operand(x2)
     dtype = supported_dtype(np.result_type(first.dtype, second.dtype))
@@ -1204,7 +1207,9 @@ def _logical_binary(name: str, x1: Any, x2: Any) -> "Array":
     return op(name, first, second)
 
 
-def _bool_arithmetic(array: "Array", name: str, other: Any, reverse: bool) -> "Array":
+def _bool_arithmetic(
+    array: "Array", scalar_name: str, array_name: str, other: Any, reverse: bool
+) -> "Array":
     """A bool and a numeric operand, promoted to that number's dtype.
 
     ``-`` of two bools raises ``TypeError``. ``+`` and ``maximum`` of two
@@ -1214,48 +1219,43 @@ def _bool_arithmetic(array: "Array", name: str, other: Any, reverse: bool) -> "A
     other_is_bool = _operand_is_bool(other)
     self_is_bool = _is_bool(array.dtype)
     if self_is_bool and other_is_bool:
-        if name == "sub_scalar":
+        if scalar_name == "sub_scalar":
             raise TypeError(
                 "boolean subtract, the `-` operator, is not supported, use "
                 "the bitwise_xor, the `^` operator, or the logical_xor "
                 "function instead"
             )
         left, right = (other, array) if reverse else (array, other)
-        if name == "add_scalar":
+        if scalar_name == "add_scalar":
             return _logical_binary("logical_or", left, right)
-        if name == "mul_scalar":
+        if scalar_name == "mul_scalar":
             return _logical_binary("logical_and", left, right)
-        if name == "minimum_scalar":
+        if scalar_name == "minimum_scalar":
             return _logical_binary("logical_and", left, right)
-        if name == "maximum_scalar":
+        if scalar_name == "maximum_scalar":
             return _logical_binary("logical_or", left, right)
-        raise NotImplementedError(f"{name} of two bools is not supported")
+        raise NotImplementedError(f"{scalar_name} of two bools is not supported")
     if self_is_bool:
         result = np.result_type(array.dtype, np.asarray(other).dtype)
         if not any(result == supported for supported in SUPPORTED_DTYPES) or _is_bool(
             result
         ):
             raise NotImplementedError(
-                f"bool {name} {result.name} is not supported; mufusion stores "
+                f"bool {scalar_name} {result.name} is not supported; mufusion stores "
                 "bool, uint8, uint16, float16, and float32"
             )
-        return array.astype(result)._scalar_op(name, other, reverse=reverse)
+        return array.astype(result)._scalar_op(
+            scalar_name, array_name, other, reverse=reverse
+        )
     if isinstance(other, Array):
         first, second = (other, array) if reverse else (array, other)
-        return _elementwise(_ELEMENTWISE_OPS[name], first, second)
+        return _elementwise(array_name, first, second)
     return array._scalar_op(
-        name, np.asarray(other).astype(array.dtype), reverse=reverse
+        scalar_name,
+        array_name,
+        np.asarray(other).astype(array.dtype),
+        reverse=reverse,
     )
-
-
-def _graph_op(name: str, x: "Array", /, *more: "Array", **attrs: Any) -> "Array":
-    """``engines.graph.op``. That module imports this one, so the first call
-    imports it and rebinds ``_graph_op`` to it."""
-    global _graph_op
-    from ._engines.graph import op
-
-    _graph_op = op
-    return op(name, x, *more, **attrs)
 
 
 def _broadcast_pair(
@@ -1301,24 +1301,24 @@ def _elementwise(name: str, first: "Array", second: "Array") -> "Array":
                 "function instead"
             )
         if name == "add":
-            return _graph_op("logical_or", first, second)
+            return op("logical_or", first, second)
         if name == "multiply":
-            return _graph_op("logical_and", first, second)
+            return op("logical_and", first, second)
         if name == "minimum":
-            return _graph_op("logical_and", first, second)
+            return op("logical_and", first, second)
         if name == "maximum":
-            return _graph_op("logical_or", first, second)
+            return op("logical_or", first, second)
         raise NotImplementedError(f"{name} of two bools is not supported")
     # Two arrays of one dtype need no promotion. divide's float result is
     # the op's output dtype, not a cast of the inputs.
     if first.dtype is second.dtype:
-        return _graph_op(name, first, second)
+        return op(name, first, second)
     dtype = supported_dtype(np.result_type(first.dtype, second.dtype))
     if first.dtype is not dtype:
         first = first.astype(dtype)
     if second.dtype is not dtype:
         second = second.astype(dtype)
-    return _graph_op(name, first, second)
+    return op(name, first, second)
 
 
 def _expand_pad(
@@ -1869,8 +1869,6 @@ def _permute(array: "Array", order: Tuple[int, ...]) -> "Array":
     meta = array.meta
     if order == tuple(range(meta.ndim)):
         return array
-    from ._engines import ops as engine_ops
-
     if meta.size == 0:
         channel_axis = (
             None if meta.channel_axis is None else order.index(meta.channel_axis)
@@ -1888,13 +1886,13 @@ def _permute(array: "Array", order: Tuple[int, ...]) -> "Array":
         order[meta.channel_axis] == meta.channel_axis
         and (meta.ndim < 4 or order[0] == 0)
     ):
-        return engine_ops.orientation(array, orientation=5)
+        return op("orientation", array, orientation=5)
     if meta.ndim == 4:
         raise NotImplementedError(
             f"a permutation {list(order)} of a 4-axis stack of shape {meta.shape} that "
             "moves its frames or its channels is not supported"
         )
-    return engine_ops.transpose(array, axes=list(order))
+    return op("transpose", array, axes=list(order))
 
 
 def transpose(a: ArrayLike, axes: Any = None) -> "Array":
@@ -2111,8 +2109,6 @@ def _fill_samples(fill_value: Any, channels: int) -> list[float]:
 
 
 def _emit_fill(meta: ArrayMeta, fill_value: Any) -> "Array":
-    from ._engines.graph import op
-
     if meta.size == 0:
         _fill_samples(fill_value, meta.channels)
         return _empty_array(meta)
@@ -2154,8 +2150,6 @@ def _emit_ramp(
     stop: list[float] | None,
 ) -> "Array":
     """A 1D ``meta`` ramps along its columns; a 2D one down its rows."""
-    from ._engines.graph import op
-
     if meta.size == 0:
         return _empty_array(meta)
     along = "columns" if len(meta.shape) == 1 else "rows"
@@ -2333,8 +2327,6 @@ def _reshape_layout(
     """
     from types import MappingProxyType
 
-    from ._engines.graph import OpNode
-
     if tuple(shape) == array.shape:
         return array
     meta = reshaped_meta(array.meta, shape, channel_axis)
@@ -2442,8 +2434,6 @@ def tile(array: ArrayLike, reps: Any) -> "Array":
     raises too, except 3 counts on a 1D array: NumPy promotes ``(N,)``
     to ``(1, 1, N)``, so the length becomes the channel count.
     """
-    from ._engines.graph import op
-
     array = Array(array)
     is_1d = array.meta.is_1d
     if isinstance(reps, (str, bytes)):
@@ -2519,8 +2509,6 @@ def pad(
     fill cannot fill added channels, so it needs a ``(0, 0)`` pair on the
     channel axis.
     """
-    from ._engines.graph import op
-
     array = Array(array)
     meta = array.meta
     if callable(mode):
@@ -2614,8 +2602,6 @@ def repeat(a: ArrayLike, repeats: Any, axis: Optional[int] = None) -> "Array":
     ``axis=None`` repeats the flattened array. ``repeats`` may be one count
     or a count per element, and a count may be 0.
     """
-    from ._engines.graph import op
-
     a = Array(a)
     if axis is None:
         a = reshape(a, -1)
@@ -2702,8 +2688,6 @@ def _take_spatial(
     ``row_indices[y]`` and dest column ``x`` reads source column
     ``col_indices[x]``. A list that is ``None`` or the identity leaves that
     axis as it is; ``a`` itself when both do."""
-    from ._engines.graph import op
-
     if row_indices == list(range(a.meta.height)):
         row_indices = None
     if col_indices == list(range(a.meta.width)):
@@ -2794,8 +2778,6 @@ def resize(
     ``area`` and ``auto`` on a shrinking axis raise
     ``NotImplementedError`` for now.
     """
-    from ._engines.graph import op
-
     image = Array(image)
     meta = image.meta
     if size is None and scale is None:
@@ -2996,8 +2978,6 @@ def composite(base: ArrayLike, *placements: tuple) -> "Array":
     either layout. A 3D source of the other layout raises ``ValueError``;
     transpose it first.
     """
-    from ._engines.ops import composite as composite_op
-
     base = Array(base)
     base_chw = base.meta.channel_axis == 0
     sources: list[Array] = []
@@ -3074,7 +3054,7 @@ def composite(base: ArrayLike, *placements: tuple) -> "Array":
     for key, (table, entry_sources) in tables.items():
         if entry_sources:
             attrs[key], attrs[f"{key}_source"] = table, entry_sources
-    return composite_op(base, *sources, **attrs)
+    return op("composite", base, *sources, **attrs)
 
 
 def _image_sequence(name: str, arrays: Sequence[ArrayLike]) -> list["Array"]:
@@ -3385,10 +3365,11 @@ class Array:
             # are not reshaped, because sealing must mark the caller's array.
             if meta.is_1d:
                 arr = arr.reshape(meta.buffer_shape)
-            from ._engines.core.binding import bound_source, is_bindable
+            from ._engines.graph import get_default_engine
 
-            if not is_bindable(arr, meta.channel_axis):
-                source = bound_source(arr, meta.channel_axis)
+            engine = get_default_engine()
+            if not engine.is_bindable(arr, meta.channel_axis):
+                source = engine.bound_source(arr, meta.channel_axis)
                 if source is not None:
                     _seal_ndarray(arr)
                     self._take_fields(source, meta)
@@ -3436,11 +3417,15 @@ class Array:
         return self._meta
 
     def _scalar_op(
-        self, name: str, other: ArithmeticOperand, reverse: bool = False
+        self,
+        scalar_name: str,
+        array_name: str,
+        other: ArithmeticOperand,
+        reverse: bool = False,
     ) -> "Array":
-        """``self`` and ``other`` with the scalar op ``name``, or the op
-        between two arrays when ``other`` is an Array or a constant that is
-        not one value or one per channel. ``reverse`` puts ``other`` first.
+        """``self`` and ``other`` with the scalar op ``scalar_name``, or
+        ``array_name`` when ``other`` is an Array or a constant that is not
+        one value or one per channel. ``reverse`` puts ``other`` first.
 
         A constant keeps an integer array's dtype when its values are
         integers. A float constant makes an integer array float32. ``/``
@@ -3448,21 +3433,26 @@ class Array:
         unsigned array rejects an integer that does not fit that dtype.
         Integer results saturate instead of wrapping.
         """
+        if isinstance(other, Array):
+            first, second = (other, self) if reverse else (self, other)
+            built = _same_shape_binary(array_name, first, second)
+            if built is not None:
+                return built
         if _is_bool(self.dtype) or _operand_is_bool(other):
-            return _bool_arithmetic(self, name, other, reverse)
+            return _bool_arithmetic(self, scalar_name, array_name, other, reverse)
 
         if not isinstance(other, Array):
             const = np.asarray(other)
             if const.dtype.kind not in "biuf":
                 raise TypeError(
-                    f"{name}: expected a number, an array of numbers, or an Array, "
+                    f"{scalar_name}: expected a number, an array of numbers, or an Array, "
                     f"got {other!r}"
                 )
             dtype = self.dtype
             if _is_integer(dtype) and const.dtype.kind == "f":
                 dtype = np.dtype(np.float32)
             elif (
-                name in ("minimum_scalar", "maximum_scalar")
+                scalar_name in ("minimum_scalar", "maximum_scalar")
                 and _is_integer(dtype)
                 and const.dtype.kind in "iu"
             ):
@@ -3477,7 +3467,7 @@ class Array:
                     if promoted != self.dtype:
                         dtype = supported_dtype(promoted)
             if (
-                name == "floor_div_scalar"
+                scalar_name == "floor_div_scalar"
                 and _is_integer(self.dtype)
                 and const.dtype.kind in "iu"
             ):
@@ -3496,8 +3486,8 @@ class Array:
                     attrs["per_frame"] = True
                 if reverse:
                     attrs["reverse"] = True
-                source = self if name == "div_scalar" else self.astype(dtype)
-                return _graph_op(name, source, **attrs)
+                source = self if scalar_name == "div_scalar" else self.astype(dtype)
+                return op(scalar_name, source, **attrs)
             channel_axis = (
                 self.meta.channel_axis if const.ndim == self.meta.ndim else None
             )
@@ -3506,40 +3496,40 @@ class Array:
                 channel_axis=channel_axis,
             )
         first, second = (other, self) if reverse else (self, other)
-        return _elementwise(_ELEMENTWISE_OPS[name], first, second)
+        return _elementwise(array_name, first, second)
 
     def __neg__(self) -> "Array":
         return negative(self)
 
     def __add__(self, other: ArithmeticOperand) -> "Array":
-        return self._scalar_op("add_scalar", other)
+        return self._scalar_op("add_scalar", "add", other)
 
     def __radd__(self, other: ArithmeticOperand) -> "Array":
-        return self._scalar_op("add_scalar", other)
+        return self._scalar_op("add_scalar", "add", other)
 
     def __sub__(self, other: ArithmeticOperand) -> "Array":
-        return self._scalar_op("sub_scalar", other)
+        return self._scalar_op("sub_scalar", "subtract", other)
 
     def __rsub__(self, other: ArithmeticOperand) -> "Array":
-        return self._scalar_op("sub_scalar", other, reverse=True)
+        return self._scalar_op("sub_scalar", "subtract", other, reverse=True)
 
     def __mul__(self, other: ArithmeticOperand) -> "Array":
-        return self._scalar_op("mul_scalar", other)
+        return self._scalar_op("mul_scalar", "multiply", other)
 
     def __rmul__(self, other: ArithmeticOperand) -> "Array":
-        return self._scalar_op("mul_scalar", other)
+        return self._scalar_op("mul_scalar", "multiply", other)
 
     def __truediv__(self, other: ArithmeticOperand) -> "Array":
-        return self._scalar_op("div_scalar", other)
+        return self._scalar_op("div_scalar", "divide", other)
 
     def __rtruediv__(self, other: ArithmeticOperand) -> "Array":
-        return self._scalar_op("div_scalar", other, reverse=True)
+        return self._scalar_op("div_scalar", "divide", other, reverse=True)
 
     def __floordiv__(self, other: ArithmeticOperand) -> "Array":
-        return self._scalar_op("floor_div_scalar", other)
+        return self._scalar_op("floor_div_scalar", "floor_divide", other)
 
     def __rfloordiv__(self, other: ArithmeticOperand) -> "Array":
-        return self._scalar_op("floor_div_scalar", other, reverse=True)
+        return self._scalar_op("floor_div_scalar", "floor_divide", other, reverse=True)
 
     def __matmul__(self, other: ArrayLike | Sequence[Any]) -> "Array":
         return matmul(self, other)
@@ -3872,11 +3862,9 @@ class Array:
         flip of it, a shifted read). Realizing it first keeps one computed
         copy.
         """
-        # graph.py imports this module while it is still loading, so this
-        # import waits until a call, when that module has finished.
-        from ._engines.graph import realize
+        from ._engines.graph import realize as run
 
-        return realize(self, force_recompute=force_recompute, out=out)
+        return run(self, force_recompute=force_recompute, out=out)
 
     def __array__(self, dtype: Any = None) -> np.ndarray:
         """NumPy array protocol: getting the array materializes the graph."""

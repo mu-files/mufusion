@@ -236,7 +236,7 @@ def test_a_same_shape_sum_keeps_the_input_meta(monkeypatch):
     def reject(meta):
         raise AssertionError(f"layout rechecked for shape {meta.shape}")
 
-    monkeypatch.setattr("mufusion._engines.graph.check_engine_layout", reject)
+    monkeypatch.setattr("mufusion._engines.build.check_engine_layout", reject)
     cases = [
         (np.zeros((8, 8), np.float32), None),
         (np.zeros((3, 4, 5), np.float32), 0),
@@ -253,13 +253,30 @@ def test_a_same_shape_sum_keeps_the_input_meta(monkeypatch):
         assert got._node.op == "add"
 
 
+def test_a_same_shape_subtract_builds_the_node_directly(monkeypatch):
+    """The shape and the dtype already agree, so the op is not looked up."""
+
+    def reject(*_args, **_kwargs):
+        raise AssertionError("same-shape subtract looked the op up")
+
+    monkeypatch.setattr("mufusion._array.op", reject)
+    x = mu.Array(np.arange(20, dtype=np.float32).reshape(4, 5))
+    y = mu.Array(np.arange(20, dtype=np.float32).reshape(4, 5) + np.float32(1))
+    got = x - y
+    assert got.meta is x.meta
+    assert got._node.op == "subtract"
+    assert got._node.inputs == (x, y)
+    assert got._node.attrs is None
+    np.testing.assert_array_equal(got.realize(), np.asarray(x) - np.asarray(y))
+
+
 def test_a_same_shape_sum_does_not_apply_an_input_rule(monkeypatch):
     """``add`` has no channel count and is not an rgb or cfa op."""
 
     def reject(*_args, **_kwargs):
         raise AssertionError("add checked an input rule")
 
-    monkeypatch.setattr("mufusion._engines.graph._check_input", reject)
+    monkeypatch.setattr("mufusion._engines.build._check_input", reject)
     x = mu.Array(np.zeros((8, 8), np.float32))
     y = mu.Array(np.ones((8, 8), np.float32))
     got = x + y
@@ -273,7 +290,7 @@ def test_a_transpose_onto_axis_1_raises_from_its_result_meta(monkeypatch):
     def reject(*_args, **_kwargs):
         raise AssertionError("transpose checked an input rule")
 
-    monkeypatch.setattr("mufusion._engines.graph._check_input", reject)
+    monkeypatch.setattr("mufusion._engines.build._check_input", reject)
     src = np.zeros((4, 5, 3), np.float32)
     with pytest.raises(NotImplementedError, match="channel_axis 1"):
         mu.transpose(mu.Array(src), (0, 2, 1))

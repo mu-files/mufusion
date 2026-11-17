@@ -11,26 +11,46 @@ A lazy image compute graph with a NumPy interface::
     x = mu.rgb_matrix_3x3(x, matrix=M)
     out = x.realize()
 
-Every op in ``_engines/catalog/ops.yaml`` is a callable here (via the
-generated ``mufusion._engines.ops``). Engines are pluggable backends that
-execute the graph; pipeline code calls ``mu.<op>``. The modules under
-``mufusion`` are private; this module is the public surface.
+Every op in ``_engines/catalog/ops.yaml`` is a callable here. The catalog
+stores each op as data, and this module binds the callable. Engines are
+pluggable backends that execute the graph; pipeline code calls ``mu.<op>``.
+The modules under ``mufusion`` are private; this module is the public surface.
 """
 
 from __future__ import annotations
 
-# Catalog first, then array. The star import defines every catalog op;
-# the array names that follow (pad, tile, take, matmul, …) are wrappers and
-# must win. isort would reverse that (I001 is ignored for this file).
+# The array loads first: it holds the dtypes and reads the catalog. The
+# catalog is data and imports neither the array nor the graph. The graph
+# loads after it, and the array names that follow (pad, tile, take, matmul,
+# …) are wrappers and must win over the catalog callables. isort would
+# reverse that (I001 is ignored for this file).
+import mufusion._array  # noqa: F401 — load the array before the graph
 from mufusion._engines import ops as _catalog
+from mufusion._engines.build import call_op
 from mufusion._engines.graph import (
     EngineTiming,
     emit,
     get_engine_timing,
     op,
+    set_default_engine,
     set_engine_timing,
 )
-from mufusion._engines.ops import *  # noqa: F401,F403 — generated __all__ is the catalog surface
+
+
+def _bind_catalog_op(spec):
+    """A public callable for one catalog record."""
+
+    def _call(x, /, *more, **attrs):
+        return call_op(spec, x, *more, **attrs)
+
+    _call.__name__ = spec.meta.name
+    _call.__qualname__ = spec.meta.name
+    return _call
+
+
+for _name, _spec in _catalog.OPS_BY_NAME.items():
+    globals()[_name] = _bind_catalog_op(_spec)
+
 from mufusion._array import (
     Array,
     ArrayLike,
@@ -133,6 +153,14 @@ Array.__module__ = "mufusion"
 ArrayMeta.__module__ = "mufusion"
 EngineTiming.__module__ = "mufusion"
 PerfTimer.__module__ = "mufusion"
+
+# The core engine is the one this package installs. The graph names no
+# engine; a caller passes another one to set_default_engine. Installing it
+# here loads the native binary during import, after the catalog and Array
+# exist.
+from mufusion._engines.core import CoreEngine
+
+set_default_engine(CoreEngine())
 
 __all__ = [
     "Array",

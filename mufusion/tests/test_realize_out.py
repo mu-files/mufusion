@@ -86,12 +86,13 @@ def test_a_contiguous_out_is_not_checked_for_its_layout(monkeypatch):
     """A packed, aligned ``out`` is the buffer NumPy's flags already describe."""
     src = np.arange(4 * 5, dtype=np.float32).reshape(4, 5)
     out = np.empty(src.shape, np.float32)
+    image = _scaled(Array(src))
 
     def reject(*_args, **_kwargs):
         raise AssertionError("realize checked the layout of a contiguous out")
 
-    monkeypatch.setattr("mufusion._engines.graph.is_bindable", reject)
-    got = _scaled(Array(src)).realize(out=out)
+    monkeypatch.setattr("mufusion._engines.core.engine.CoreEngine.is_bindable", reject)
+    got = image.realize(out=out)
     assert got is out
     np.testing.assert_array_equal(out, _scaled(src))
 

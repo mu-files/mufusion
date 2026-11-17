@@ -29,8 +29,9 @@
 #     narrowest float that holds every value of input 0 exactly: float16
 #     for bool or uint8, float32 for uint16, and a float stays itself).
 #   height/width/origin match input 0 unless outputs.geometry is set.
-#   geometry: <policy> — named emit-meta policy (not attr inspection).
-#     Codegen wires geometry: foo → graph._out_meta_foo (implement the fn in graph.py).
+#   geometry: <policy> — named result-meta policy (not attr inspection).
+#     The name is data. The array module applies the policy of that name
+#     when a node is built.
 #     A policy builds the whole output meta, so an output with a geometry
 #     may leave channels out when the policy decides it (reshape).
 #

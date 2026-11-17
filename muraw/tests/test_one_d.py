@@ -7,6 +7,7 @@ import pytest
 
 import mufusion as mu
 from mufusion import Array, fliplr, flipud, rot90
+from mufusion._engines.build import call_op
 from mufusion._engines.ops import OPS_BY_NAME
 from muraw.raw_render import _demosaic_vng_rcd_opencv
 
@@ -158,12 +159,12 @@ def test_tile_three_reps_makes_channels():
 )
 def test_requires_2d_catalog_ops_raise(name):
     engine_op = OPS_BY_NAME[name]
-    if engine_op._n_inputs == 0:
+    if engine_op.n_inputs == 0:
         with pytest.raises(ValueError, match="writes a 2D array"):
-            engine_op(V.shape)
+            call_op(engine_op, V.shape)
         return
     with pytest.raises(ValueError, match="requires a 2D input"):
-        engine_op(*[Array(V)] * engine_op._n_inputs)
+        call_op(engine_op, *[Array(V)] * engine_op.n_inputs)
 
 
 def test_demosaic_vng_rcd_opencv_rejects_1d():

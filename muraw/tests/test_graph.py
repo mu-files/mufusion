@@ -10,15 +10,16 @@ from conftest import generate_rgb_ramp
 
 import mufusion as mu
 from mufusion._array import Array, rot90, supported_dtype
-from mufusion._engines import get_default_engine, graph, set_default_engine
+from mufusion._engines import get_default_engine, set_default_engine
+from mufusion._engines.build import call_op, infer_out_meta
 from mufusion._engines.core import CoreEngine
-from mufusion._engines.graph import EngineOp, OpMeta, flush
-from mufusion._engines.ops import OPS_BY_NAME
+from mufusion._engines.graph import flush
+from mufusion._engines.ops import OPS_BY_NAME, CatalogOp, OpMeta
 from muraw.raw_render import DemosaicAlgorithm, demosaic
 
 
 def test_catalog_engine_ops_io():
-    """engines.ops carries EngineOp callables + OPS_BY_NAME."""
+    """The catalog is data, and the public names are callables."""
     assert "sub_scalar" in OPS_BY_NAME
     assert "view" in OPS_BY_NAME
     assert "pad" in OPS_BY_NAME
@@ -26,26 +27,34 @@ def test_catalog_engine_ops_io():
     assert "cast_dtype" in OPS_BY_NAME
     assert callable(mu.cast_dtype)
     assert callable(mu.convert_dtype)
-    assert isinstance(mu.cfa_demosaic, EngineOp)
-    assert mu.cfa_demosaic._in_channels == (1,)
+    spec = OPS_BY_NAME["cfa_demosaic"]
+    assert isinstance(spec, CatalogOp)
+    assert spec.in_channels == (1,)
     x = Array(np.zeros((2, 2), dtype=np.float32))
-    assert mu.cfa_demosaic.infer_out_meta(x, {}).channels == 3
+    assert infer_out_meta(spec, x, {}).channels == 3
     assert callable(mu.rgb_matrix_3x3)
     assert callable(mu.lut)
     assert callable(flush)
     assert "view" in get_default_engine().supported_ops
 
 
-def _engine_op(name: str, in_channels: tuple, variable_input: bool = False) -> EngineOp:
+def _engine_op(name: str, in_channels: tuple, variable_input: bool = False):
     """An engine op that is not in the catalog, for building nodes only."""
-    return EngineOp(
+    spec = CatalogOp(
         meta=OpMeta(name=name),
-        _out_dtype=graph._out_dtype_same,
-        _out_channels=graph._out_channels_same,
-        _in_channels=in_channels,
-        _n_inputs=len(in_channels),
-        _variable_input=variable_input,
+        in_channels=in_channels,
+        n_inputs=len(in_channels),
+        variable_input=variable_input,
+        attr_specs=(),
+        dtype="same",
+        channels="same",
+        geometry="broadcast",
     )
+
+    def _call(x, /, *more, **attrs):
+        return call_op(spec, x, *more, **attrs)
+
+    return _call
 
 
 def test_two_input_op_builds_a_node_with_both_inputs():
@@ -83,7 +92,7 @@ def test_op_with_no_inputs_takes_only_its_output_shape():
     fill = OPS_BY_NAME["fill"]
     like = Array(np.zeros((2, 3), dtype=np.float32))
     with pytest.raises(ValueError, match="takes no inputs"):
-        fill((2, 3), like, value=1.0)
+        call_op(fill, (2, 3), like, value=1.0)
 
 
 def test_array_meta_origin_default():
@@ -639,6 +648,21 @@ class _RecordingEngine:
         else:
             output[...] = 0
             values[id(root)] = output
+
+    def is_bindable(self, arr, channel_axis=None):
+        from mufusion._engines.core.binding import is_bindable
+
+        return is_bindable(arr, channel_axis)
+
+    def bound_source(self, arr, channel_axis):
+        from mufusion._engines.core.binding import bound_source
+
+        return bound_source(arr, channel_axis)
+
+    def bound_output(self, result, out):
+        from mufusion._engines.core.binding import bound_output
+
+        return bound_output(result, out)
 
 
 def test_set_default_engine_stub():

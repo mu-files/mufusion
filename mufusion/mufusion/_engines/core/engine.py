@@ -4,17 +4,17 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Dict, List
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
 from ..._timing import PerfTimer
 from ..graph import EngineTiming, get_engine_timing
-from . import _engine_load
+from . import _engine_load, binding
 
 if TYPE_CHECKING:
     from ..._array import Array
-    from ..graph import OpNode
+    from ..build import OpNode
 
 
 # The engine reads an array whose channels are on axis 0 as a stack of
@@ -177,6 +177,25 @@ class CoreEngine:
                 (_timing_row_name(row), row["exclusive_ns"] * 1e-9) for row in timings
             ]
             timer.add_completed_steps(steps)
+
+    def is_bindable(self, arr: np.ndarray, channel_axis: Optional[int] = None) -> bool:
+        """True when the core engine can read or write ``arr`` as it is."""
+        return binding.is_bindable(arr, channel_axis)
+
+    def bound_source(
+        self, arr: np.ndarray, channel_axis: Optional[int]
+    ) -> Optional["Array"]:
+        """An array that reads ``arr`` when it is not bindable, or ``None`` to copy."""
+        return binding.bound_source(arr, channel_axis)
+
+    def bound_output(
+        self, result: "Array", out: np.ndarray
+    ) -> Optional[Tuple["Array", np.ndarray]]:
+        """The array to run and the buffer to write so ``out`` shows ``result``.
+
+        ``None`` means the caller copies into ``out``.
+        """
+        return binding.bound_output(result, out)
 
 
 def _timing_row_name(row: Dict) -> str:
