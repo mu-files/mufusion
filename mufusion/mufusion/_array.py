@@ -164,6 +164,10 @@ class ArrayMeta:
             )
         if min(shape) < 0:
             raise ValueError(f"negative dimensions are not allowed, got {shape}")
+        # An omitted canvas is this array at the origin. A canvas the caller
+        # passed stays as they passed it.
+        if self.origin == (0, 0) and self.canvas == (0, 0, 0, 0):
+            object.__setattr__(self, "canvas", (0, 0, self.width, self.height))
 
     @property
     def size(self) -> int:
@@ -2029,8 +2033,7 @@ def _meta_from_shape(
 
     ``channel_axis`` is as in ``ArrayMeta``: ``None`` on 3 axes means 2.
     """
-    meta = ArrayMeta(dtype=dtype, shape=tuple(shape), channel_axis=channel_axis)
-    return meta.copy(canvas=(0, 0, meta.width, meta.height))
+    return ArrayMeta(dtype=dtype, shape=tuple(shape), channel_axis=channel_axis)
 
 
 def _with_meta(array: "Array", meta: ArrayMeta) -> "Array":
@@ -3328,8 +3331,32 @@ class Array:
         holds the channels. Axis 0 of a 4-axis ``data`` holds its frames;
         the other two axes are the rows and the columns, in that order. It
         is ignored for fewer axes.
+
+        ``_meta`` with ``data`` stores that meta on this array. The buffer
+        is the meta's own: a 1D meta accepts ``(N,)`` or ``(1, N)``.
         """
         if isinstance(data, Array):
+            return
+        if data is not None and _meta is not None:
+            if _node is not None:
+                raise ValueError("source Array cannot also have an op node")
+            if origin is not None:
+                raise ValueError("origin= is only valid when ingesting a source buffer")
+            if channel_axis != -1:
+                raise ValueError(
+                    "channel_axis= is only valid when ingesting a source buffer"
+                )
+            arr = np.asarray(data)
+            if tuple(arr.shape) != _meta.buffer_shape:
+                if not (_meta.is_1d and tuple(arr.shape) == _meta.shape):
+                    raise ValueError(
+                        f"buffer shape {tuple(arr.shape)} does not match "
+                        f"{_meta.buffer_shape}"
+                    )
+                arr = arr.reshape(_meta.buffer_shape)
+            self._meta = _meta
+            self._data = _seal_ndarray(arr)
+            self._node = None
             return
         if data is not None:
             if _node is not None:
@@ -3833,8 +3860,9 @@ class Array:
         handle. With ``out``, the pixels are written into that array and
         ``out`` is returned. ``out`` must have this array's shape and be
         writeable. It may share memory with a buffer the graph reads, as
-        NumPy's ``out=`` may, and gets the same pixels. A different dtype is ``self.astype(out.dtype)``, which must
-        be a ``same_kind`` cast. The engine writes ``out`` when it can bind
+        NumPy's ``out=`` may, and gets the same pixels. A different dtype is
+        ``self.astype(out.dtype)``, which must be a ``same_kind`` cast. The
+        engine writes ``out`` when it can bind
         it, or the buffer under it when ``out`` flips or permutes that
         buffer's axes. Any other ``out``, such as ``[:, ::-2]``, is filled
         by a copy.

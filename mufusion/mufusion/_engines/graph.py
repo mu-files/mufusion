@@ -984,11 +984,6 @@ def op(name: str, x: Array, /, *more: Array, **attrs: Any) -> Array:
     return emit(engine_op, x, *more, **attrs)
 
 
-def flush(x: Array) -> Array:
-    """Materialize a lazy graph into a concrete source Array."""
-    return Array(x.realize())
-
-
 def _run_op_arrays(
     op_arrays: List[Array],
     values: Dict[int, np.ndarray],
@@ -1118,12 +1113,11 @@ def realize(
     ``out=`` may; the engine then writes its own buffer and copies it into
     ``out`` after the run. The engine writes ``out`` when it can bind that
     buffer, and when ``out`` flips or permutes the axes of a buffer it can
-    bind: ``root``
-    gets the same flip and transpose, and the engine writes that buffer.
-    Anything else is copied into
-    ``out``, including a negative stride that skips elements, such as
-    ``[:, ::-2]``. The written buffer is neither sealed nor kept on
-    ``root``. With ``force_recompute``, a cache ``root`` already had is
+    bind: ``root`` gets the same flip and transpose, and the engine writes
+    that buffer. Anything else is copied into ``out``, including a negative
+    stride that skips elements, such as ``[:, ::-2]``. The written buffer
+    is neither sealed nor kept on ``root``. With ``force_recompute``, a
+    cache ``root`` already had is
     dropped unless the new pixels replace it, so a later ``realize()``
     never returns the old pixels.
 

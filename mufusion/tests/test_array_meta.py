@@ -33,6 +33,12 @@ def test_properties_follow_the_shape(
     assert meta.channel_axis == channel_axis
     assert meta.is_1d is is_1d
     assert meta.buffer_shape == buffer_shape
+    assert meta.canvas == (0, 0, width, height)
+
+
+def test_an_explicit_canvas_is_kept():
+    meta = ArrayMeta(dtype=np.float32, shape=(4, 6), origin=(2, 3), canvas=(1, 2, 3, 4))
+    assert meta.canvas == (1, 2, 3, 4)
 
 
 def test_channel_axis_defaults_to_last_and_counts_negative_from_the_end():

@@ -489,3 +489,49 @@ def test_realize_without_out_is_unchanged():
     np.testing.assert_array_equal(got, _scaled(src))
     assert not got.flags.writeable
     assert image.realize() is got
+
+
+def _reject_bind(monkeypatch):
+    """Fail the test if wrapping consults ``is_bindable``."""
+
+    def reject(*_args, **_kwargs):
+        raise AssertionError("wrapping a realized buffer inspected its strides")
+
+    monkeypatch.setattr("mufusion._engines.core.binding.is_bindable", reject)
+
+
+def test_a_source_built_with_the_result_meta_keeps_it(monkeypatch):
+    """The array that computed the result passes its meta to the source."""
+    src = np.arange(8 * 8, dtype=np.float32).reshape(8, 8)
+    other = src + 1
+    x, y = Array(src), Array(other)
+    diff = x - y
+    sub = np.empty_like(src)
+    assert diff.realize(out=sub) is sub
+    _reject_bind(monkeypatch)
+    wrapped = Array(sub, _meta=diff.meta)
+    assert wrapped.meta is diff.meta
+    assert wrapped.meta is x.meta
+    np.testing.assert_array_equal(wrapped.realize(), src - other)
+
+
+def test_the_cached_buffer_keeps_the_result_meta(monkeypatch):
+    """A source built from the cache stores the meta the op computed."""
+    src = np.arange(3 * 4 * 5, dtype=np.float32).reshape(3, 4, 5)
+    image = _scaled(Array(src, channel_axis=0))
+    image.realize()
+    _reject_bind(monkeypatch)
+    source = Array(image._data, _meta=image.meta)
+    assert source.meta is image.meta
+    assert source.meta.channel_axis == 0
+    np.testing.assert_array_equal(source.realize(), _scaled(src))
+
+
+def test_a_crop_cache_keeps_its_origin():
+    """A source built from a crop's cache is that crop, origin included."""
+    image = Array(np.zeros((20, 30), np.float32))
+    crop = image[4:10, 6:18]
+    crop.realize()
+    source = Array(crop._data, _meta=crop.meta)
+    assert source.meta is crop.meta
+    assert source.meta.origin != (0, 0)

@@ -26,7 +26,6 @@ from mufusion._engines import ops as _catalog
 from mufusion._engines.graph import (
     EngineTiming,
     emit,
-    flush,
     get_engine_timing,
     op,
     set_engine_timing,
@@ -142,7 +141,6 @@ __all__ = [
     "EngineTiming",
     "PerfTimer",
     "emit",
-    "flush",
     "get_engine_timing",
     "set_engine_timing",
     "abs",
