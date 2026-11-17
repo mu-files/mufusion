@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 import mufusion as mu
+from mufusion._engines.ops import Op
 
 
 def _cast(lib, src, dtype):
@@ -55,7 +56,7 @@ def test_lazy_bool_astype_uint8_stays_in_the_graph():
     got = mask.astype(np.uint8)
     assert mask._data is None
     assert got._data is None
-    assert got._node is not None and got._node.op == "cast_dtype"
+    assert got._node is not None and got._node.op is Op.cast_dtype
     np.testing.assert_array_equal(got.realize(), np.array([0, 1, 1, 1], np.uint8))
 
 

@@ -11,6 +11,7 @@ import pytest
 
 import mufusion as mu
 from mufusion._array import Array
+from mufusion._engines.ops import Op
 
 
 def _image(shape, dtype):
@@ -98,9 +99,9 @@ def test_concatenate_is_a_composite_over_a_fill():
     assert got.dtype == np.float32
     assert got.meta.origin == (0, 0)
     assert got.meta.canvas == (0, 0, 3, 2)
-    assert got._node.op == "composite"
+    assert got._node.op is Op.composite
     base, first, second = got._node.inputs
-    assert base._node.op == "fill"
+    assert base._node.op is Op.fill
     assert base._node.inputs == ()
     assert first is mono
     assert second is rgb
@@ -114,11 +115,11 @@ def test_a_mixed_dtype_concatenate_casts_the_inputs_that_differ():
     got = _concat_mixed(mu)
     assert got.dtype == np.float32
     base, cast, same = got._node.inputs
-    assert base._node.op == "fill"
-    assert cast._node.op == "cast_dtype"
-    assert cast._node.inputs[0]._node.op == "fill"
+    assert base._node.op is Op.fill
+    assert cast._node.op is Op.cast_dtype
+    assert cast._node.inputs[0]._node.op is Op.fill
     assert cast._node.inputs[0].dtype == np.uint8
-    assert same._node.op == "fill"
+    assert same._node.op is Op.fill
     assert same.dtype == np.float32
     np.testing.assert_array_equal(got.realize(), _concat_mixed(np))
 
@@ -200,9 +201,9 @@ def test_a_row_join_is_a_composite_at_the_running_heights():
     assert got.shape == (5, 4, 3)
     assert got.meta.origin == (0, 0)
     assert got.meta.canvas == (0, 0, 4, 5)
-    assert got._node.op == "composite"
+    assert got._node.op is Op.composite
     base, first, second = got._node.inputs
-    assert base._node.op == "fill"
+    assert base._node.op is Op.fill
     assert first is top
     assert second is bottom
     assert "dest_channels" not in got._node.attrs

@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 from mufusion._array import Array, flip, fliplr, flipud, rot90
+from mufusion._engines.ops import Op
 
 
 def _mono() -> np.ndarray:
@@ -53,14 +54,14 @@ def test_rot90_any_axes_matches_numpy(channel_axis, axes, k):
 def test_rot90_reversed_spatial_axes_matches_numpy(k):
     src = _mono()
     got = rot90(Array(src), k, axes=(1, 0))
-    assert got._node.op == "orientation"
+    assert got._node.op is Op.orientation
     np.testing.assert_array_equal(got.realize(), np.rot90(src, k, axes=(1, 0)))
 
 
 def test_chw_rot90_in_the_spatial_plane_is_orientation():
     src = np.moveaxis(_rgb(), -1, 0).copy()
     got = rot90(Array(src, channel_axis=0), 1, axes=(1, 2))
-    assert got._node.op == "orientation"
+    assert got._node.op is Op.orientation
     np.testing.assert_array_equal(got.realize(), np.rot90(src, 1, axes=(1, 2)))
 
 
@@ -116,12 +117,12 @@ def test_rot90_then_fliplr_matches_numpy(src):
 
 def test_flips_and_rot180_are_views():
     src = Array(_mono())
-    assert fliplr(src)._node is not None and fliplr(src)._node.op == "view"
-    assert flipud(src)._node is not None and flipud(src)._node.op == "view"
-    assert rot90(src, 2)._node is not None and rot90(src, 2)._node.op == "view"
+    assert fliplr(src)._node is not None and fliplr(src)._node.op is Op.view
+    assert flipud(src)._node is not None and flipud(src)._node.op is Op.view
+    assert rot90(src, 2)._node is not None and rot90(src, 2)._node.op is Op.view
     quarter = rot90(src, 1)
-    assert quarter._node is not None and quarter._node.op == "orientation"
-    assert rot90(src, 3)._node is not None and rot90(src, 3)._node.op == "orientation"
+    assert quarter._node is not None and quarter._node.op is Op.orientation
+    assert rot90(src, 3)._node is not None and rot90(src, 3)._node.op is Op.orientation
 
 
 def test_flipud_keeps_parent_canvas_reachable():
@@ -154,7 +155,13 @@ def test_flipud_fuses_as_span_not_orientation(monkeypatch):
 
     src = _mono()
     out = flipud((Array(src) - 1.0) * 2.0).realize()
-    assert [n["op"] for n in calls[0]["nodes"]] == ["sub_scalar", "mul_scalar", "view"]
+    from mufusion._engines.core.engine import wire_graph
+
+    assert [n["op"] for n in wire_graph(calls[0])["nodes"]] == [
+        "sub_scalar",
+        "mul_scalar",
+        "view",
+    ]
     np.testing.assert_array_equal(out, np.flipud((src - 1.0) * 2.0))
 
 
@@ -180,7 +187,7 @@ def test_transpose_spatial_matches_numpy_rgb():
 def _op_names(t: Array) -> list[str]:
     ops = []
     while t._node is not None:
-        ops.append(t._node.op)
+        ops.append(t._node.op.name)
         t = t._node.inputs[0]
     return ops
 
@@ -453,12 +460,12 @@ def test_size_one_axis_change_is_a_reshape_node():
 
     mono = Array(_mono()) * 2.0
     expanded = mu.expand_dims(mono, -1)
-    assert expanded._node.op == "reshape"
+    assert expanded._node.op is Op.reshape
     assert expanded._node.inputs == (mono,)
     assert mu.squeeze(expanded)._node.inputs == (expanded,)
     assert mu.squeeze(mono) is mono
     line = Array(_V) * 2.0
-    assert mu.expand_dims(line, 0)._node.op == "reshape"
+    assert mu.expand_dims(line, 0)._node.op is Op.reshape
 
 
 def test_realizing_a_reshape_reshapes_the_realized_pixels():

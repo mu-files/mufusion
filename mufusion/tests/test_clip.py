@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 
 import mufusion as mu
+from mufusion._engines.ops import Op
 
 
 def _minimum(lib, x1, x2):
@@ -58,10 +59,10 @@ def test_integer_minimum_and_maximum_match_numpy(dtype):
     second = (first * np.array(3, dtype=dtype)) % np.array(7, dtype=dtype)
     got = _minimum(mu, mu.Array(first), mu.Array(second))
     _check(got, _minimum(np, first, second))
-    assert got._node.op == "minimum"
+    assert got._node.op is Op.minimum
     got = _maximum(mu, mu.Array(first), mu.Array(second))
     _check(got, _maximum(np, first, second))
-    assert got._node.op == "maximum"
+    assert got._node.op is Op.maximum
 
 
 @pytest.mark.parametrize("dtype", ["uint8", "uint16"])
@@ -70,7 +71,7 @@ def test_scalar_minimum_matches_numpy_from_either_side(dtype):
     array = mu.Array(values)
     _check(_minimum(mu, array, 3), _minimum(np, values, 3))
     _check(_minimum(mu, 3, array), _minimum(np, 3, values))
-    assert _minimum(mu, array, 3)._node.op == "minimum_scalar"
+    assert _minimum(mu, array, 3)._node.op is Op.minimum_scalar
 
 
 @pytest.mark.parametrize("dtype", ["float16", "float32"])
@@ -175,8 +176,8 @@ def test_minimum_and_maximum_of_two_bools_are_logical():
     second = np.array([True, False, True, False])
     _check(_minimum(mu, mu.Array(first), mu.Array(second)), _minimum(np, first, second))
     _check(_maximum(mu, mu.Array(first), mu.Array(second)), _maximum(np, first, second))
-    assert _minimum(mu, mu.Array(first), mu.Array(second))._node.op == "logical_and"
-    assert _maximum(mu, mu.Array(first), mu.Array(second))._node.op == "logical_or"
+    assert _minimum(mu, mu.Array(first), mu.Array(second))._node.op is Op.logical_and
+    assert _maximum(mu, mu.Array(first), mu.Array(second))._node.op is Op.logical_or
 
 
 @pytest.mark.parametrize("dtype", ["uint8", "uint16", "float32"])

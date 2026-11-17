@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 import mufusion as mu
+from mufusion._engines.ops import Op
 
 
 def _quot(lib, x1, x2):
@@ -39,7 +40,7 @@ def test_integer_floor_divide_matches_numpy(dtype):
     got = _quot(mu, mu.Array(first), mu.Array(second))
     want = _quot(np, first, second)
     _check(got, want)
-    assert got._node.op == "floor_divide"
+    assert got._node.op is Op.floor_divide
 
 
 @pytest.mark.parametrize("dtype", ["uint8", "uint16"])
@@ -48,7 +49,7 @@ def test_integer_operator_and_reverse_match_numpy(dtype):
     array = mu.Array(values)
     _check(_by_operator(mu, array, 3), _by_operator(np, values, 3))
     _check(_by_operator(mu, 5, array), _by_operator(np, 5, values))
-    assert (array // 3)._node.op == "floor_div_scalar"
+    assert (array // 3)._node.op is Op.floor_div_scalar
     assert (5 // array)._node.attrs["reverse"] == 1
 
 

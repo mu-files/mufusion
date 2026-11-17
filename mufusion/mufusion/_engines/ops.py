@@ -5,16 +5,112 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from enum import IntEnum
+
+
+class Op(IntEnum):
+    """Each catalog op, valued by its ``id`` in the catalog.
+
+    Every engine identifies an op by this integer. ``Op(n)`` is the op
+    with id ``n`` and ``.name`` is its catalog name.
+    """
+
+    add_scalar = 0
+    sub_scalar = 1
+    mul_scalar = 2
+    div_scalar = 3
+    floor_div_scalar = 4
+    minimum_scalar = 5
+    maximum_scalar = 6
+    add = 7
+    subtract = 8
+    multiply = 9
+    divide = 10
+    floor_divide = 11
+    minimum = 12
+    maximum = 13
+    logical_and = 14
+    logical_or = 15
+    logical_xor = 16
+    logical_not = 17
+    bitwise_and = 18
+    bitwise_or = 19
+    bitwise_xor = 20
+    bitwise_not = 21
+    left_shift = 22
+    right_shift = 23
+    bitwise_count = 24
+    sqrt = 25
+    cbrt = 26
+    sin = 27
+    cos = 28
+    tan = 29
+    arcsin = 30
+    arccos = 31
+    arctan = 32
+    exp = 33
+    exp2 = 34
+    expm1 = 35
+    log = 36
+    log2 = 37
+    log10 = 38
+    log1p = 39
+    rint = 40
+    floor = 41
+    ceil = 42
+    trunc = 43
+    abs = 44
+    negative = 45
+    round = 46
+    hypot = 47
+    power = 48
+    arctan2 = 49
+    composite = 50
+    fill = 51
+    ramp = 52
+    radial_polynomial = 53
+    view = 54
+    pad = 55
+    tile = 56
+    take = 57
+    resize = 58
+    orientation = 59
+    transpose = 60
+    reshape = 61
+    cfa_demosaic = 62
+    matmul = 63
+    convert_colormodel = 64
+    rgb_matrix_3x3 = 65
+    lut = 66
+    convert_dtype = 67
+    cast_dtype = 68
+    mono_lut = 69
+    rgb_transform = 70
+    rgb_clip_and_transform = 71
+    cfa_normalize_raw = 72
+    rgb_normalize_raw = 73
+    rgb_apply_hue_sat_map = 74
+    rgb_apply_hue_sat_val_map = 75
+    rgb_apply_gain_table_map = 76
+    warp_rectilinear = 77
+    apply_gain_map = 78
+    map_polynomial = 79
+    cfa_fix_bad_pixels_constant = 80
 
 
 @dataclass(frozen=True)
 class OpMeta:
-    """The name of one catalog op and the properties that are not attrs."""
+    """One catalog op and its properties that are not attrs."""
 
-    name: str
+    op: Op
     requires_2d: bool = False
     is_cfa: bool = False
     is_rgb: bool = False
+
+    @property
+    def name(self) -> str:
+        """The op's catalog name."""
+        return self.op.name
 
 
 @dataclass(frozen=True)
@@ -50,7 +146,7 @@ class CatalogOp:
 
 
 add_scalar = CatalogOp(
-    meta=OpMeta(name="add_scalar", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.add_scalar, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -75,7 +171,7 @@ add_scalar = CatalogOp(
 )
 
 sub_scalar = CatalogOp(
-    meta=OpMeta(name="sub_scalar", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.sub_scalar, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -106,7 +202,7 @@ sub_scalar = CatalogOp(
 )
 
 mul_scalar = CatalogOp(
-    meta=OpMeta(name="mul_scalar", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.mul_scalar, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -131,7 +227,7 @@ mul_scalar = CatalogOp(
 )
 
 div_scalar = CatalogOp(
-    meta=OpMeta(name="div_scalar", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.div_scalar, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -162,7 +258,7 @@ div_scalar = CatalogOp(
 )
 
 floor_div_scalar = CatalogOp(
-    meta=OpMeta(name="floor_div_scalar", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.floor_div_scalar, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -193,7 +289,7 @@ floor_div_scalar = CatalogOp(
 )
 
 minimum_scalar = CatalogOp(
-    meta=OpMeta(name="minimum_scalar", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.minimum_scalar, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -218,7 +314,7 @@ minimum_scalar = CatalogOp(
 )
 
 maximum_scalar = CatalogOp(
-    meta=OpMeta(name="maximum_scalar", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.maximum_scalar, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -243,7 +339,7 @@ maximum_scalar = CatalogOp(
 )
 
 add = CatalogOp(
-    meta=OpMeta(name="add", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.add, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
@@ -254,7 +350,7 @@ add = CatalogOp(
 )
 
 subtract = CatalogOp(
-    meta=OpMeta(name="subtract", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.subtract, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
@@ -265,7 +361,7 @@ subtract = CatalogOp(
 )
 
 multiply = CatalogOp(
-    meta=OpMeta(name="multiply", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.multiply, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
@@ -276,7 +372,7 @@ multiply = CatalogOp(
 )
 
 divide = CatalogOp(
-    meta=OpMeta(name="divide", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.divide, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
@@ -287,7 +383,7 @@ divide = CatalogOp(
 )
 
 floor_divide = CatalogOp(
-    meta=OpMeta(name="floor_divide", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.floor_divide, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
@@ -298,7 +394,7 @@ floor_divide = CatalogOp(
 )
 
 minimum = CatalogOp(
-    meta=OpMeta(name="minimum", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.minimum, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
@@ -309,7 +405,7 @@ minimum = CatalogOp(
 )
 
 maximum = CatalogOp(
-    meta=OpMeta(name="maximum", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.maximum, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
@@ -320,7 +416,7 @@ maximum = CatalogOp(
 )
 
 logical_and = CatalogOp(
-    meta=OpMeta(name="logical_and", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.logical_and, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
@@ -331,7 +427,7 @@ logical_and = CatalogOp(
 )
 
 logical_or = CatalogOp(
-    meta=OpMeta(name="logical_or", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.logical_or, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
@@ -342,7 +438,7 @@ logical_or = CatalogOp(
 )
 
 logical_xor = CatalogOp(
-    meta=OpMeta(name="logical_xor", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.logical_xor, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
@@ -353,7 +449,7 @@ logical_xor = CatalogOp(
 )
 
 logical_not = CatalogOp(
-    meta=OpMeta(name="logical_not", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.logical_not, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -364,7 +460,7 @@ logical_not = CatalogOp(
 )
 
 bitwise_and = CatalogOp(
-    meta=OpMeta(name="bitwise_and", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.bitwise_and, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
@@ -375,7 +471,7 @@ bitwise_and = CatalogOp(
 )
 
 bitwise_or = CatalogOp(
-    meta=OpMeta(name="bitwise_or", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.bitwise_or, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
@@ -386,7 +482,7 @@ bitwise_or = CatalogOp(
 )
 
 bitwise_xor = CatalogOp(
-    meta=OpMeta(name="bitwise_xor", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.bitwise_xor, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
@@ -397,7 +493,7 @@ bitwise_xor = CatalogOp(
 )
 
 bitwise_not = CatalogOp(
-    meta=OpMeta(name="bitwise_not", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.bitwise_not, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -408,7 +504,7 @@ bitwise_not = CatalogOp(
 )
 
 left_shift = CatalogOp(
-    meta=OpMeta(name="left_shift", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.left_shift, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
@@ -419,7 +515,7 @@ left_shift = CatalogOp(
 )
 
 right_shift = CatalogOp(
-    meta=OpMeta(name="right_shift", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.right_shift, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
@@ -430,7 +526,7 @@ right_shift = CatalogOp(
 )
 
 bitwise_count = CatalogOp(
-    meta=OpMeta(name="bitwise_count", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.bitwise_count, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -441,7 +537,7 @@ bitwise_count = CatalogOp(
 )
 
 sqrt = CatalogOp(
-    meta=OpMeta(name="sqrt", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.sqrt, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -452,7 +548,7 @@ sqrt = CatalogOp(
 )
 
 cbrt = CatalogOp(
-    meta=OpMeta(name="cbrt", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.cbrt, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -463,7 +559,7 @@ cbrt = CatalogOp(
 )
 
 sin = CatalogOp(
-    meta=OpMeta(name="sin", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.sin, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -474,7 +570,7 @@ sin = CatalogOp(
 )
 
 cos = CatalogOp(
-    meta=OpMeta(name="cos", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.cos, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -485,7 +581,7 @@ cos = CatalogOp(
 )
 
 tan = CatalogOp(
-    meta=OpMeta(name="tan", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.tan, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -496,7 +592,7 @@ tan = CatalogOp(
 )
 
 arcsin = CatalogOp(
-    meta=OpMeta(name="arcsin", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.arcsin, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -507,7 +603,7 @@ arcsin = CatalogOp(
 )
 
 arccos = CatalogOp(
-    meta=OpMeta(name="arccos", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.arccos, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -518,7 +614,7 @@ arccos = CatalogOp(
 )
 
 arctan = CatalogOp(
-    meta=OpMeta(name="arctan", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.arctan, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -529,7 +625,7 @@ arctan = CatalogOp(
 )
 
 exp = CatalogOp(
-    meta=OpMeta(name="exp", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.exp, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -540,7 +636,7 @@ exp = CatalogOp(
 )
 
 exp2 = CatalogOp(
-    meta=OpMeta(name="exp2", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.exp2, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -551,7 +647,7 @@ exp2 = CatalogOp(
 )
 
 expm1 = CatalogOp(
-    meta=OpMeta(name="expm1", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.expm1, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -562,7 +658,7 @@ expm1 = CatalogOp(
 )
 
 log = CatalogOp(
-    meta=OpMeta(name="log", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.log, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -573,7 +669,7 @@ log = CatalogOp(
 )
 
 log2 = CatalogOp(
-    meta=OpMeta(name="log2", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.log2, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -584,7 +680,7 @@ log2 = CatalogOp(
 )
 
 log10 = CatalogOp(
-    meta=OpMeta(name="log10", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.log10, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -595,7 +691,7 @@ log10 = CatalogOp(
 )
 
 log1p = CatalogOp(
-    meta=OpMeta(name="log1p", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.log1p, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -606,7 +702,7 @@ log1p = CatalogOp(
 )
 
 rint = CatalogOp(
-    meta=OpMeta(name="rint", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.rint, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -617,7 +713,7 @@ rint = CatalogOp(
 )
 
 floor = CatalogOp(
-    meta=OpMeta(name="floor", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.floor, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -628,7 +724,7 @@ floor = CatalogOp(
 )
 
 ceil = CatalogOp(
-    meta=OpMeta(name="ceil", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.ceil, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -639,7 +735,7 @@ ceil = CatalogOp(
 )
 
 trunc = CatalogOp(
-    meta=OpMeta(name="trunc", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.trunc, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -650,7 +746,7 @@ trunc = CatalogOp(
 )
 
 abs = CatalogOp(
-    meta=OpMeta(name="abs", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.abs, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -661,7 +757,7 @@ abs = CatalogOp(
 )
 
 negative = CatalogOp(
-    meta=OpMeta(name="negative", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.negative, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -672,7 +768,7 @@ negative = CatalogOp(
 )
 
 round = CatalogOp(
-    meta=OpMeta(name="round", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.round, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -691,7 +787,7 @@ round = CatalogOp(
 )
 
 hypot = CatalogOp(
-    meta=OpMeta(name="hypot", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.hypot, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
@@ -702,7 +798,7 @@ hypot = CatalogOp(
 )
 
 power = CatalogOp(
-    meta=OpMeta(name="power", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.power, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
@@ -722,7 +818,7 @@ power = CatalogOp(
 )
 
 arctan2 = CatalogOp(
-    meta=OpMeta(name="arctan2", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.arctan2, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
@@ -733,7 +829,7 @@ arctan2 = CatalogOp(
 )
 
 composite = CatalogOp(
-    meta=OpMeta(name="composite", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.composite, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None, None),
     n_inputs=2,
     variable_input=True,
@@ -795,7 +891,7 @@ composite = CatalogOp(
 )
 
 fill = CatalogOp(
-    meta=OpMeta(name="fill", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.fill, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(),
     n_inputs=0,
     variable_input=False,
@@ -814,7 +910,7 @@ fill = CatalogOp(
 )
 
 ramp = CatalogOp(
-    meta=OpMeta(name="ramp", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.ramp, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(),
     n_inputs=0,
     variable_input=False,
@@ -824,10 +920,10 @@ ramp = CatalogOp(
     "count": 1,
     "key": "along",
     "type": "string",
-    "values": [
-      "columns",
-      "rows"
-    ]
+    "values": {
+      "columns": 0,
+      "rows": 1
+    }
   },
   {
     "count": 0,
@@ -853,7 +949,7 @@ ramp = CatalogOp(
 )
 
 radial_polynomial = CatalogOp(
-    meta=OpMeta(name="radial_polynomial", requires_2d=True, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.radial_polynomial, requires_2d=True, is_cfa=False, is_rgb=False),
     in_channels=(),
     n_inputs=0,
     variable_input=False,
@@ -917,7 +1013,7 @@ radial_polynomial = CatalogOp(
 )
 
 view = CatalogOp(
-    meta=OpMeta(name="view", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.view, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -948,11 +1044,11 @@ view = CatalogOp(
     "key": "mode",
     "optional": true,
     "type": "string",
-    "values": [
-      "crop_oob_valid",
-      "crop_oob_invalid",
-      "crop_reset_canvas"
-    ]
+    "values": {
+      "crop_oob_invalid": 1,
+      "crop_oob_valid": 0,
+      "crop_reset_canvas": 2
+    }
   },
   {
     "count": 0,
@@ -986,7 +1082,7 @@ view = CatalogOp(
 )
 
 pad = CatalogOp(
-    meta=OpMeta(name="pad", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.pad, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -1041,12 +1137,12 @@ pad = CatalogOp(
     "key": "mode",
     "optional": true,
     "type": "string",
-    "values": [
-      "constant",
-      "edge",
-      "symmetric",
-      "reflect"
-    ]
+    "values": {
+      "constant": 0,
+      "edge": 1,
+      "reflect": 3,
+      "symmetric": 2
+    }
   },
   {
     "count": 0,
@@ -1068,7 +1164,7 @@ pad = CatalogOp(
 )
 
 tile = CatalogOp(
-    meta=OpMeta(name="tile", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.tile, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -1115,7 +1211,7 @@ tile = CatalogOp(
 )
 
 take = CatalogOp(
-    meta=OpMeta(name="take", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.take, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -1141,7 +1237,7 @@ take = CatalogOp(
 )
 
 resize = CatalogOp(
-    meta=OpMeta(name="resize", requires_2d=True, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.resize, requires_2d=True, is_cfa=False, is_rgb=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -1174,24 +1270,24 @@ resize = CatalogOp(
     "key": "interpolation",
     "optional": true,
     "type": "string",
-    "values": [
-      "auto",
-      "nearest",
-      "area",
-      "bilinear"
-    ]
+    "values": {
+      "area": 2,
+      "auto": 0,
+      "bilinear": 3,
+      "nearest": 1
+    }
   },
   {
     "count": 1,
     "key": "mode",
     "optional": true,
     "type": "string",
-    "values": [
-      "constant",
-      "edge",
-      "symmetric",
-      "reflect"
-    ]
+    "values": {
+      "constant": 0,
+      "edge": 1,
+      "reflect": 3,
+      "symmetric": 2
+    }
   },
   {
     "count": 0,
@@ -1207,7 +1303,7 @@ resize = CatalogOp(
 )
 
 orientation = CatalogOp(
-    meta=OpMeta(name="orientation", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.orientation, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -1226,7 +1322,7 @@ orientation = CatalogOp(
 )
 
 transpose = CatalogOp(
-    meta=OpMeta(name="transpose", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.transpose, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -1245,7 +1341,7 @@ transpose = CatalogOp(
 )
 
 reshape = CatalogOp(
-    meta=OpMeta(name="reshape", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.reshape, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -1264,7 +1360,7 @@ reshape = CatalogOp(
 )
 
 cfa_demosaic = CatalogOp(
-    meta=OpMeta(name="cfa_demosaic", requires_2d=True, is_cfa=True, is_rgb=False),
+    meta=OpMeta(op=Op.cfa_demosaic, requires_2d=True, is_cfa=True, is_rgb=False),
     in_channels=(1,),
     n_inputs=1,
     variable_input=False,
@@ -1280,11 +1376,11 @@ cfa_demosaic = CatalogOp(
     "key": "algorithm",
     "optional": true,
     "type": "string",
-    "values": [
-      "bilinear",
-      "ea",
-      "ea_fast"
-    ]
+    "values": {
+      "bilinear": 0,
+      "ea": 1,
+      "ea_fast": 2
+    }
   },
   {
     "count": 1,
@@ -1300,7 +1396,7 @@ cfa_demosaic = CatalogOp(
 )
 
 matmul = CatalogOp(
-    meta=OpMeta(name="matmul", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.matmul, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -1325,7 +1421,7 @@ matmul = CatalogOp(
 
 convert_colormodel = CatalogOp(
     meta=OpMeta(
-        name="convert_colormodel", requires_2d=False, is_cfa=False, is_rgb=False
+        op=Op.convert_colormodel, requires_2d=False, is_cfa=False, is_rgb=False
     ),
     in_channels=(None,),
     n_inputs=1,
@@ -1336,27 +1432,27 @@ convert_colormodel = CatalogOp(
     "count": 1,
     "key": "src_model",
     "type": "string",
-    "values": [
-      "RGB",
-      "GRAY",
-      "YUV",
-      "YCrCb",
-      "HSV",
-      "HLS"
-    ]
+    "values": {
+      "GRAY": 1,
+      "HLS": 5,
+      "HSV": 4,
+      "RGB": 0,
+      "YCrCb": 3,
+      "YUV": 2
+    }
   },
   {
     "count": 1,
     "key": "dst_model",
     "type": "string",
-    "values": [
-      "RGB",
-      "GRAY",
-      "YUV",
-      "YCrCb",
-      "HSV",
-      "HLS"
-    ]
+    "values": {
+      "GRAY": 1,
+      "HLS": 5,
+      "HSV": 4,
+      "RGB": 0,
+      "YCrCb": 3,
+      "YUV": 2
+    }
   }
 ]""")
     ),
@@ -1366,7 +1462,7 @@ convert_colormodel = CatalogOp(
 )
 
 rgb_matrix_3x3 = CatalogOp(
-    meta=OpMeta(name="rgb_matrix_3x3", requires_2d=False, is_cfa=False, is_rgb=True),
+    meta=OpMeta(op=Op.rgb_matrix_3x3, requires_2d=False, is_cfa=False, is_rgb=True),
     in_channels=(3,),
     n_inputs=1,
     variable_input=False,
@@ -1385,7 +1481,7 @@ rgb_matrix_3x3 = CatalogOp(
 )
 
 lut = CatalogOp(
-    meta=OpMeta(name="lut", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.lut, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -1404,7 +1500,7 @@ lut = CatalogOp(
 )
 
 convert_dtype = CatalogOp(
-    meta=OpMeta(name="convert_dtype", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.convert_dtype, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -1441,7 +1537,7 @@ convert_dtype = CatalogOp(
 )
 
 cast_dtype = CatalogOp(
-    meta=OpMeta(name="cast_dtype", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.cast_dtype, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -1460,7 +1556,7 @@ cast_dtype = CatalogOp(
 )
 
 mono_lut = CatalogOp(
-    meta=OpMeta(name="mono_lut", requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.mono_lut, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(1,),
     n_inputs=1,
     variable_input=False,
@@ -1494,7 +1590,7 @@ mono_lut = CatalogOp(
 )
 
 rgb_transform = CatalogOp(
-    meta=OpMeta(name="rgb_transform", requires_2d=False, is_cfa=False, is_rgb=True),
+    meta=OpMeta(op=Op.rgb_transform, requires_2d=False, is_cfa=False, is_rgb=True),
     in_channels=(3,),
     n_inputs=1,
     variable_input=False,
@@ -1547,7 +1643,7 @@ rgb_transform = CatalogOp(
 
 rgb_clip_and_transform = CatalogOp(
     meta=OpMeta(
-        name="rgb_clip_and_transform", requires_2d=False, is_cfa=False, is_rgb=True
+        op=Op.rgb_clip_and_transform, requires_2d=False, is_cfa=False, is_rgb=True
     ),
     in_channels=(3,),
     n_inputs=1,
@@ -1572,7 +1668,7 @@ rgb_clip_and_transform = CatalogOp(
 )
 
 cfa_normalize_raw = CatalogOp(
-    meta=OpMeta(name="cfa_normalize_raw", requires_2d=True, is_cfa=True, is_rgb=False),
+    meta=OpMeta(op=Op.cfa_normalize_raw, requires_2d=True, is_cfa=True, is_rgb=False),
     in_channels=(1,),
     n_inputs=1,
     variable_input=False,
@@ -1624,7 +1720,7 @@ cfa_normalize_raw = CatalogOp(
 )
 
 rgb_normalize_raw = CatalogOp(
-    meta=OpMeta(name="rgb_normalize_raw", requires_2d=True, is_cfa=False, is_rgb=True),
+    meta=OpMeta(op=Op.rgb_normalize_raw, requires_2d=True, is_cfa=False, is_rgb=True),
     in_channels=(3,),
     n_inputs=1,
     variable_input=False,
@@ -1677,7 +1773,7 @@ rgb_normalize_raw = CatalogOp(
 
 rgb_apply_hue_sat_map = CatalogOp(
     meta=OpMeta(
-        name="rgb_apply_hue_sat_map", requires_2d=False, is_cfa=False, is_rgb=True
+        op=Op.rgb_apply_hue_sat_map, requires_2d=False, is_cfa=False, is_rgb=True
     ),
     in_channels=(3,),
     n_inputs=1,
@@ -1714,7 +1810,7 @@ rgb_apply_hue_sat_map = CatalogOp(
 
 rgb_apply_hue_sat_val_map = CatalogOp(
     meta=OpMeta(
-        name="rgb_apply_hue_sat_val_map", requires_2d=False, is_cfa=False, is_rgb=True
+        op=Op.rgb_apply_hue_sat_val_map, requires_2d=False, is_cfa=False, is_rgb=True
     ),
     in_channels=(3,),
     n_inputs=1,
@@ -1756,7 +1852,7 @@ rgb_apply_hue_sat_val_map = CatalogOp(
 
 rgb_apply_gain_table_map = CatalogOp(
     meta=OpMeta(
-        name="rgb_apply_gain_table_map", requires_2d=True, is_cfa=False, is_rgb=True
+        op=Op.rgb_apply_gain_table_map, requires_2d=True, is_cfa=False, is_rgb=True
     ),
     in_channels=(3, None),
     n_inputs=2,
@@ -1803,11 +1899,11 @@ rgb_apply_gain_table_map = CatalogOp(
     "key": "clamp",
     "optional": true,
     "type": "string",
-    "values": [
-      "none",
-      "max_one",
-      "zero_one"
-    ]
+    "values": {
+      "max_one": 1,
+      "none": 0,
+      "zero_one": 2
+    }
   },
   {
     "count": 1,
@@ -1823,7 +1919,7 @@ rgb_apply_gain_table_map = CatalogOp(
 )
 
 warp_rectilinear = CatalogOp(
-    meta=OpMeta(name="warp_rectilinear", requires_2d=True, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.warp_rectilinear, requires_2d=True, is_cfa=False, is_rgb=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -1873,7 +1969,7 @@ warp_rectilinear = CatalogOp(
 )
 
 apply_gain_map = CatalogOp(
-    meta=OpMeta(name="apply_gain_map", requires_2d=True, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.apply_gain_map, requires_2d=True, is_cfa=False, is_rgb=False),
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
@@ -1952,11 +2048,11 @@ apply_gain_map = CatalogOp(
     "key": "clamp",
     "optional": true,
     "type": "string",
-    "values": [
-      "none",
-      "max_one",
-      "zero_one"
-    ]
+    "values": {
+      "max_one": 1,
+      "none": 0,
+      "zero_one": 2
+    }
   },
   {
     "count": 1,
@@ -1972,7 +2068,7 @@ apply_gain_map = CatalogOp(
 )
 
 map_polynomial = CatalogOp(
-    meta=OpMeta(name="map_polynomial", requires_2d=True, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.map_polynomial, requires_2d=True, is_cfa=False, is_rgb=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -2043,7 +2139,7 @@ map_polynomial = CatalogOp(
 
 cfa_fix_bad_pixels_constant = CatalogOp(
     meta=OpMeta(
-        name="cfa_fix_bad_pixels_constant", requires_2d=True, is_cfa=True, is_rgb=False
+        op=Op.cfa_fix_bad_pixels_constant, requires_2d=True, is_cfa=True, is_rgb=False
     ),
     in_channels=(1,),
     n_inputs=1,
@@ -2159,6 +2255,7 @@ def catalog_op(name: str) -> CatalogOp | None:
 
 __all__ = [
     "OPS_BY_NAME",
+    "Op",
     "catalog_op",
     "abs",
     "add",

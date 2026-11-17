@@ -4,12 +4,15 @@
 
 from __future__ import annotations
 
+import struct
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
 from ..._timing import PerfTimer
+from ..build import resolve_wire
 from ..graph import EngineTiming, get_engine_timing
+from ..ops import Op, catalog_op
 from . import _engine_load, binding
 
 if TYPE_CHECKING:
@@ -17,42 +20,270 @@ if TYPE_CHECKING:
     from ..build import OpNode
 
 
-# The engine reads an array whose channels are on axis 0 as a stack of
-# frames of one channel each, so a node whose input 0 is such an array
-# names its channels by these frame attrs instead.
-_FRAME_ATTRS = {
-    "dest_channels": "dest_frames",
-    "dest_channels_source": "dest_frames_source",
-    "src_channels": "src_frames",
-    "channel_reps": "frame_reps",
-    "channel_before": "frame_before",
-    "channel_after": "frame_after",
-}
-_SCALAR_OPS = frozenset({"add_scalar", "sub_scalar", "mul_scalar", "div_scalar"})
+# The integer wire. A graph is ``(words, sides)``. ``words`` is one int32
+# buffer and ``sides`` holds the values that are not integers.
+#
+# words:
+#   n_descs, n_inputs, output_id, n_nodes
+#   n_descs times the fifteen integers of a desc: id, dtype, ndim, four
+#     shape lengths, frame_axis, origin_y, origin_x, canvas_x0,
+#     canvas_y0, canvas_width, canvas_height, oob_valid. The bytes except
+#     the id are ``ArrayMeta.wire_desc``; the id is written into the copy.
+#   n_inputs ids
+#   each node: its ``Op`` value, n_inputs, n_attrs, its input ids, its
+#     output id, and n_attrs times (key_index, tag, payload)
+# A tag is 0 for an i32, 1 for an enum index, 2 for a dtype number, and
+# 3 for a side value, whose payload is the index into ``sides``.
+_TAG_SIDE = 3
 
 
-def _engine_attrs(node: "OpNode") -> Dict[str, Any]:
-    """The attrs of ``node`` as the engine reads them.
-
-    A node with no attributes stores ``None``.
-    """
-    if node.attrs is None:
-        return {}
-    attrs = dict(node.attrs)
-    if not node.inputs or node.inputs[0].meta.channel_axis != 0:
-        return attrs
-    lowered = {_FRAME_ATTRS.get(key, key): value for key, value in attrs.items()}
-    if "frame_reps" in lowered:
-        lowered["channel_reps"] = 1
-    constants = attrs.get("constant_values")
-    if node.op == "pad" and constants is not None and len(constants) == 6:
-        # The engine reads the frame fills after the channel fills.
-        lowered["constant_values"] = np.concatenate(
-            [constants[:4], np.zeros(2, constants.dtype), constants[4:]]
+def _desc_bytes(array: "Array", wire_id: int) -> bytes:
+    """``array``'s desc bytes, with ``wire_id`` in the first slot."""
+    meta = array.meta
+    if meta.size == 0:
+        raise NotImplementedError(
+            f"CoreEngine cannot run an array of shape {meta.shape}; an empty "
+            "array has no node to run"
         )
-    if node.op in _SCALAR_OPS and len(attrs["value"]) > 1:
-        lowered["per_frame"] = True
-    return lowered
+    raw = bytearray(meta.wire_desc)
+    struct.pack_into("i", raw, 0, wire_id)
+    return bytes(raw)
+
+
+def _attr_parts(
+    node: "OpNode",
+) -> Tuple[Tuple[Tuple[int, int, int], ...], Tuple[Any, ...]]:
+    """The integer attrs and the side values of ``node``."""
+    if node.wire is not None:
+        return node.wire  # type: ignore[return-value]
+    if not node.attrs:
+        return (), ()
+    spec = catalog_op(node.op.name)
+    if spec is None:
+        raise ValueError(f"unknown op {node.op!r}")
+    resolved = resolve_wire(spec, node.inputs, node.attrs)
+    if resolved is None:
+        return (), ()
+    return resolved
+
+
+def _node_bytes(
+    node: "OpNode",
+    input_ids: Tuple[int, ...] | List[int],
+    output_id: int,
+    sides: List[Any],
+) -> bytes:
+    """``node`` as wire integers, appending its non-integer values to ``sides``."""
+    ints, side_values = _attr_parts(node)
+    values = [int(node.op), len(input_ids), len(ints), *input_ids, output_id]
+    for key_index, tag, payload in ints:
+        if tag == _TAG_SIDE:
+            values.extend((key_index, tag, len(sides)))
+            sides.append(side_values[payload])
+        else:
+            values.extend((key_index, tag, int(payload)))
+    return struct.pack(f"{len(values)}i", *values)
+
+
+def wire_graph(payload: Tuple[np.ndarray, List[Any]]) -> Dict[str, Any]:
+    """The graph ``payload`` describes, with each op's catalog name.
+
+    Tests read this. The engine reads ``payload`` itself.
+    """
+    words = [int(value) for value in payload[0].tolist()]
+    at = 0
+
+    def take() -> int:
+        nonlocal at
+        value = words[at]
+        at += 1
+        return value
+
+    n_descs = take()
+    n_inputs = take()
+    output = take()
+    n_nodes = take()
+    descs = []
+    for _ in range(n_descs):
+        ident = take()
+        dtype = take()
+        ndim = take()
+        shape = [take() for _ in range(4)]
+        frame_axis = take()
+        origin_y = take()
+        origin_x = take()
+        canvas_x0 = take()
+        canvas_y0 = take()
+        canvas_width = take()
+        canvas_height = take()
+        oob_valid = take()
+        descs.append(
+            {
+                "id": ident,
+                "dtype": dtype,
+                "shape": shape[:ndim],
+                "frame_axis": frame_axis,
+                "origin_y": origin_y,
+                "origin_x": origin_x,
+                "canvas_x0": canvas_x0,
+                "canvas_y0": canvas_y0,
+                "canvas_width": canvas_width,
+                "canvas_height": canvas_height,
+                "oob_valid": bool(oob_valid),
+            }
+        )
+    inputs = [take() for _ in range(n_inputs)]
+    nodes = []
+    for index in range(n_nodes):
+        op = Op(take())
+        n_in = take()
+        n_attrs = take()
+        node_inputs = [take() for _ in range(n_in)]
+        node_output = take()
+        for _ in range(n_attrs * 3):
+            take()
+        nodes.append(
+            {
+                "id": index,
+                "op": op.name,
+                "inputs": node_inputs,
+                "outputs": [node_output],
+            }
+        )
+    return {
+        "array_descs": descs,
+        "inputs": inputs,
+        "output": output,
+        "nodes": nodes,
+    }
+
+
+def _binary_call(
+    node_array: "Array",
+    values: Dict[int, np.ndarray],
+    output: np.ndarray | None,
+) -> (
+    Tuple[Tuple[np.ndarray, Tuple[Any, ...]], List[np.ndarray | None], np.ndarray]
+    | None
+):
+    """The one-node call for two distinct inputs and no side attrs.
+
+    The bytes are fixed for that node: header, the two input descs, the
+    result desc, input ids 0 and 1, and the node record. ``None`` when the
+    node is not that shape, and the general pack builds the call.
+    """
+    node = node_array._node
+    if node is None or node.wire is not None or len(node.inputs) != 2:
+        return None
+    left, right = node.inputs
+    if left is right:
+        return None
+    left_meta = left.meta
+    right_meta = right.meta
+    out_meta = node_array.meta
+    if left_meta.size == 0 or right_meta.size == 0 or out_meta.size == 0:
+        return None
+    # 4 header ints, 3 descs of 15, 2 input ids, 6 node ints.
+    raw = bytearray(228)
+    view = memoryview(raw)
+    struct.pack_into("4i", raw, 0, 3, 2, 2, 1)
+    view[16:76] = left_meta.wire_desc
+    view[76:136] = right_meta.wire_desc
+    struct.pack_into("i", raw, 76, 1)
+    view[136:196] = out_meta.wire_desc
+    struct.pack_into("i", raw, 136, 2)
+    struct.pack_into("8i", raw, 196, 0, 1, int(node.op), 2, 0, 0, 1, 2)
+    words = np.frombuffer(bytes(raw), dtype=np.int32)
+    left_id = id(left)
+    right_id = id(right)
+    if left_id not in values or right_id not in values:
+        raise ValueError(f"missing materialized input for array {left_id}")
+    binds: List[np.ndarray | None] = [values[left_id], values[right_id], None]
+    out = _bind_output(node_array, output, values)
+    return (words, ()), binds, out
+
+
+def _bind_output(
+    root: "Array", output: np.ndarray | None, values: Dict[int, np.ndarray]
+) -> np.ndarray:
+    """The buffer ``root`` is written to, recorded in ``values``."""
+    if output is None:
+        # Kernels write every dest pixel, so do not spend a pass zeroing it.
+        output = np.empty(root.meta.buffer_shape, dtype=root.meta.dtype)
+    values[id(root)] = output
+    return output
+
+
+def _assembled_call(
+    nodes: List["Array"],
+    values: Dict[int, np.ndarray],
+    root: "Array",
+    output: np.ndarray | None,
+) -> Tuple[Tuple[np.ndarray, List[Any]], List[np.ndarray | None], np.ndarray]:
+    """The call for ``nodes``, numbered in this call's order."""
+    produced = {id(t) for t in nodes}
+    input_arrays: List["Array"] = []
+    seen_in: set[int] = set()
+    for t in nodes:
+        assert t._node is not None
+        for inp in t._node.inputs:
+            iid = id(inp)
+            if iid not in produced and iid not in seen_in:
+                input_arrays.append(inp)
+                seen_in.add(iid)
+
+    all_arrays = input_arrays + nodes
+    count = len(all_arrays)
+    n_inputs = len(input_arrays)
+    # The ids are positions in ``all_arrays``: the inputs, then the nodes.
+    # One node therefore needs no map. A larger graph maps an array to its
+    # position once, for the inputs of each node.
+    one_node = len(nodes) == 1
+    id_of = (
+        None
+        if one_node
+        else {id(array): index for index, array in enumerate(all_arrays)}
+    )
+
+    root_id = id(root)
+    binds: List[np.ndarray | None] = [None] * count
+    for index, array in enumerate(input_arrays):
+        tid = id(array)
+        if tid not in values:
+            raise ValueError(f"missing materialized input for array {tid}")
+        binds[index] = values[tid]
+    for index, array in enumerate(nodes):
+        tid = id(array)
+        if tid in values and tid != root_id:
+            binds[n_inputs + index] = values[tid]
+
+    out = _bind_output(root, output, values)
+    output_id = n_inputs if one_node else id_of[root_id]
+    parts: List[bytes | bytearray] = [
+        struct.pack("4i", count, n_inputs, output_id, len(nodes))
+    ]
+    for index, array in enumerate(all_arrays):
+        parts.append(_desc_bytes(array, index))
+    if n_inputs:
+        parts.append(struct.pack(f"{n_inputs}i", *range(n_inputs)))
+    sides: List[Any] = []
+    for index, array in enumerate(nodes):
+        assert array._node is not None
+        if one_node:
+            # A repeated input, as in ``x * x``, is the same position twice.
+            input_ids = []
+            for inp in array._node.inputs:
+                for found, item in enumerate(input_arrays):
+                    if item is inp:
+                        input_ids.append(found)
+                        break
+            node_output = n_inputs
+        else:
+            assert id_of is not None
+            input_ids = [id_of[id(inp)] for inp in array._node.inputs]
+            node_output = n_inputs + index
+        parts.append(_node_bytes(array._node, input_ids, node_output, sides))
+    return (np.frombuffer(b"".join(parts), dtype=np.int32), sides), binds, out
 
 
 class CoreEngine:
@@ -83,93 +314,20 @@ class CoreEngine:
 
         ``output``, when given, is the buffer for ``root``. It already has
         ``root``'s buffer shape, dtype, and a layout this engine can bind.
+
+        One node with two distinct inputs and no side attrs writes its call
+        in one buffer. Every other call is packed from the same fields.
         """
-        produced = {id(t) for t in nodes}
-        input_arrays: List["Array"] = []
-        seen_in: set[int] = set()
-        for t in nodes:
-            assert t._node is not None
-            for inp in t._node.inputs:
-                iid = id(inp)
-                if iid not in produced and iid not in seen_in:
-                    input_arrays.append(inp)
-                    seen_in.add(iid)
-
-        all_arrays = input_arrays + nodes
-        id_of = {id(t): i for i, t in enumerate(all_arrays)}
-
-        root_id = id(root)
-        in_binds: Dict[int, np.ndarray] = {}
-        for t in input_arrays:
-            tid = id(t)
-            if tid not in values:
-                raise ValueError(f"missing materialized input for array {tid}")
-            in_binds[id_of[tid]] = values[tid]
-        for t in nodes:
-            tid = id(t)
-            if tid in values and tid != root_id:
-                in_binds[id_of[tid]] = values[tid]
-
-        # Kernels write every dest pixel, so do not spend a pass zeroing arr.
-        if output is None:
-            out = np.empty(root.meta.buffer_shape, dtype=root.meta.dtype)
+        packed = _binary_call(nodes[0], values, output) if len(nodes) == 1 else None
+        if packed is None:
+            graph, binds, out = _assembled_call(nodes, values, root, output)
         else:
-            out = output
-        values[root_id] = out
-
-        array_descs = []
-        for t in all_arrays:
-            m = t.meta
-            if m.size == 0:
-                raise NotImplementedError(
-                    f"CoreEngine cannot run an array of shape {m.shape}; an empty "
-                    "array has no node to run"
-                )
-            origin_row, origin_col = m.origin
-            canvas_x0, canvas_y0, canvas_width, canvas_height = m.canvas
-            # The engine reads a CHW array as frames on axis 0 with one
-            # channel each, a 4-axis stack as frames on axis 0, and any
-            # other array with its channels last.
-            array_descs.append(
-                {
-                    "id": id_of[id(t)],
-                    "dtype": m.dtype.num,
-                    "shape": list(m.buffer_shape),
-                    "frame_axis": 0 if m.channel_axis == 0 or m.ndim == 4 else -1,
-                    "origin_y": origin_row,
-                    "origin_x": origin_col,
-                    "canvas_x0": canvas_x0,
-                    "canvas_y0": canvas_y0,
-                    "canvas_width": canvas_width,
-                    "canvas_height": canvas_height,
-                    "oob_valid": bool(m.oob_valid),
-                }
-            )
-
-        graph_nodes = []
-        for t in nodes:
-            assert t._node is not None
-            graph_nodes.append(
-                {
-                    "id": len(graph_nodes),
-                    "op": t._node.op,
-                    "inputs": [id_of[id(inp)] for inp in t._node.inputs],
-                    "outputs": [id_of[id(t)]],
-                    "attrs": _engine_attrs(t._node),
-                }
-            )
-
-        graph = {
-            "array_descs": array_descs,
-            "inputs": [id_of[id(t)] for t in input_arrays],
-            "output": id_of[root_id],
-            "nodes": graph_nodes,
-        }
+            graph, binds, out = packed
         # OPS detail attaches under the open graph_compute step (stack top).
         record_ops = (
             get_engine_timing() >= EngineTiming.OPS and PerfTimer.current() is not None
         )
-        timings = _engine_load.execute_graph(graph, in_binds, out, record_ops)
+        timings = _engine_load.execute_graph(graph, binds, out, record_ops)
         if record_ops and timings:
             timer = PerfTimer.current()
             assert timer is not None

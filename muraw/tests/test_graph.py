@@ -13,8 +13,9 @@ from mufusion._array import Array, rot90, supported_dtype
 from mufusion._engines import get_default_engine, set_default_engine
 from mufusion._engines.build import call_op, infer_out_meta
 from mufusion._engines.core import CoreEngine
+from mufusion._engines.core.engine import wire_graph
 from mufusion._engines.graph import flush
-from mufusion._engines.ops import OPS_BY_NAME, CatalogOp, OpMeta
+from mufusion._engines.ops import OPS_BY_NAME, CatalogOp, Op, OpMeta
 from muraw.raw_render import DemosaicAlgorithm, demosaic
 
 
@@ -38,10 +39,11 @@ def test_catalog_engine_ops_io():
     assert "view" in get_default_engine().supported_ops
 
 
-def _engine_op(name: str, in_channels: tuple, variable_input: bool = False):
-    """An engine op that is not in the catalog, for building nodes only."""
+def _engine_op(in_channels: tuple, variable_input: bool = False):
+    """An engine op with ``add``'s id and its own inputs, for building nodes
+    only."""
     spec = CatalogOp(
-        meta=OpMeta(name=name),
+        meta=OpMeta(op=Op.add),
         in_channels=in_channels,
         n_inputs=len(in_channels),
         variable_input=variable_input,
@@ -58,17 +60,17 @@ def _engine_op(name: str, in_channels: tuple, variable_input: bool = False):
 
 
 def test_two_input_op_builds_a_node_with_both_inputs():
-    add2 = _engine_op("add2", (None, 1))
+    add2 = _engine_op((None, 1))
     first = Array(np.zeros((2, 3, 3), dtype=np.float32))
     second = Array(np.zeros((2, 3), dtype=np.float32))
     out = add2(first, second)
-    assert out._node.op == "add2"
+    assert out._node.op is Op.add
     assert out._node.inputs == (first, second)
     assert out.meta == first.meta
 
 
 def test_two_input_op_checks_each_input():
-    add2 = _engine_op("add2", (None, 1))
+    add2 = _engine_op((None, 1))
     rgb = Array(np.zeros((2, 3, 3), dtype=np.float32))
     with pytest.raises(ValueError, match=r"input\[1\]: expected 1 channel"):
         add2(rgb, rgb)
@@ -79,7 +81,7 @@ def test_two_input_op_checks_each_input():
 
 
 def test_variable_input_op_takes_one_or_more_of_its_last_input():
-    sum_n = _engine_op("sum_n", (1,), variable_input=True)
+    sum_n = _engine_op((1,), variable_input=True)
     mono = Array(np.zeros((2, 3), dtype=np.float32))
     assert sum_n(mono)._node.inputs == (mono,)
     assert sum_n(mono, mono, mono, mono)._node.inputs == (mono,) * 4
@@ -118,7 +120,7 @@ def test_view_emit_meta_updates_origin_and_size():
     assert cat.meta.height == 2 and cat.meta.width == 3
     assert cat.meta.origin == (2, 1)
     assert cat.meta.canvas == (0, 0, 7, 5)
-    assert cat._node is not None and cat._node.op == "view"
+    assert cat._node is not None and cat._node.op is Op.view
 
     cat2 = cat.view(left=1, top=0, width=2, height=1)
     assert cat2.meta.origin == (2, 2)
@@ -145,7 +147,7 @@ def test_orientation_emit_meta_swaps_hw():
     same = mu.orientation(base, orientation=3)
     assert same.meta.height == 4 and same.meta.width == 6
     assert same.meta.origin == (0, 0)
-    assert same._node is not None and same._node.op == _orientation_op(3)
+    assert same._node is not None and same._node.op.name == _orientation_op(3)
 
     rot = mu.orientation(base, orientation=6)
     assert rot.meta.height == 6 and rot.meta.width == 4
@@ -190,7 +192,7 @@ def test_engine_orientation_executes_all_tiff_codes(monkeypatch):
     real = _engine_load.execute_graph
 
     def wrap(graph, in_binds, out_binds, record_ops=False):
-        calls.append(graph)
+        calls.append(wire_graph(graph))
         return real(graph, in_binds, out_binds, record_ops)
 
     monkeypatch.setattr(_engine_load, "execute_graph", wrap)
@@ -209,7 +211,7 @@ def test_engine_orientation_executes_all_tiff_codes(monkeypatch):
                 assert calls == []
                 np.testing.assert_array_equal(t.realize(), src)
                 continue
-            assert t._node is not None and t._node.op == _orientation_op(code)
+            assert t._node is not None and t._node.op.name == _orientation_op(code)
             out = t.realize()
             assert len(calls) == 1
             assert [n["op"] for n in calls[0]["nodes"]] == [_orientation_op(code)]
@@ -237,7 +239,7 @@ def test_orientation_flips_match_the_orientation_op():
         for code in (2, 3, 4):
             got = mu.orientation(array, orientation=code)
             ref = emit(mu.orientation, array, orientation=code)
-            assert ref._node.op == "orientation"
+            assert ref._node.op is Op.orientation
             assert got.meta == ref.meta, f"{name} code {code}"
             np.testing.assert_array_equal(
                 got.realize(), ref.realize(), err_msg=f"{name} {code}"
@@ -267,7 +269,7 @@ def test_engine_orientation_span_sandwich(monkeypatch):
     real = _engine_load.execute_graph
 
     def wrap(graph, in_binds, out_binds, record_ops=False):
-        calls.append(graph)
+        calls.append(wire_graph(graph))
         return real(graph, in_binds, out_binds, record_ops)
 
     monkeypatch.setattr(_engine_load, "execute_graph", wrap)
@@ -302,7 +304,7 @@ def test_engine_orientation_span_sandwich(monkeypatch):
 def test_crop_emit_rejects_window_outside_canvas():
     x = Array(np.zeros((4, 4), dtype=np.float32))
     t = x.view(left=1, top=1, width=2, height=2)
-    assert t._node is not None and t._node.op == "view"
+    assert t._node is not None and t._node.op is Op.view
     assert t.meta.height == 2 and t.meta.width == 2
     with pytest.raises(ValueError, match="outside the readable rect"):
         x.view(left=1, top=1, width=4, height=2)
@@ -322,7 +324,7 @@ def test_span_crop_span_one_execute_graph(monkeypatch):
     real = _engine_load.execute_graph
 
     def wrap(graph, in_binds, out_binds, record_ops=False):
-        calls.append(graph)
+        calls.append(wire_graph(graph))
         return real(graph, in_binds, out_binds, record_ops)
 
     monkeypatch.setattr(_engine_load, "execute_graph", wrap)
@@ -349,7 +351,7 @@ def test_crop_sub_crop_sub_ramp(monkeypatch):
     real = _engine_load.execute_graph
 
     def wrap(graph, in_binds, out_binds, record_ops=False):
-        calls.append(graph)
+        calls.append(wire_graph(graph))
         return real(graph, in_binds, out_binds, record_ops)
 
     monkeypatch.setattr(_engine_load, "execute_graph", wrap)
@@ -535,7 +537,7 @@ def test_array_array_sub_is_a_two_input_node():
     a = Array(np.zeros((2, 2), dtype=np.float32))
     b = Array(np.ones((2, 2), dtype=np.float32))
     diff = a - b
-    assert diff._node.op == "subtract"
+    assert diff._node.op is Op.subtract
     assert diff._node.inputs == (a, b)
     np.testing.assert_array_equal(np.asarray(diff), -np.ones((2, 2), dtype=np.float32))
 
@@ -1037,7 +1039,7 @@ def test_ingest_strided_view_seals_array_and_base():
     sibling = parent[1:3, :]
     stepped = parent[::2, ::2]
     t = Array(stepped)
-    assert t._node is not None and t._node.op == "view"
+    assert t._node is not None and t._node.op is Op.view
     assert not stepped.flags.writeable
     assert not parent.flags.writeable
     with pytest.raises(ValueError):
@@ -1068,7 +1070,7 @@ def test_realized_crop_is_extra_bind(monkeypatch):
     real = _engine_load.execute_graph
 
     def wrap(graph, in_binds, out_binds, record_ops=False):
-        calls.append({"graph": graph, "in_binds": dict(in_binds)})
+        calls.append({"graph": wire_graph(graph), "in_binds": in_binds})
         return real(graph, in_binds, out_binds, record_ops)
 
     monkeypatch.setattr(_engine_load, "execute_graph", wrap)
@@ -1083,7 +1085,7 @@ def test_realized_crop_is_extra_bind(monkeypatch):
     graph = calls[1]["graph"]
     ops = [n["op"] for n in graph["nodes"]]
     assert ops == ["view", "mul_scalar"]
-    assert len(calls[1]["in_binds"]) == 2
+    assert sum(buf is not None for buf in calls[1]["in_binds"]) == 2
     np.testing.assert_array_equal(out, src[1:3, 1:3] * 2.0)
 
 
@@ -1216,7 +1218,7 @@ def _op_chain(t: Array) -> list[str]:
     """Op names from ``t`` back to its source, following input 0."""
     names = []
     while t._node is not None:
-        names.append(t._node.op)
+        names.append(t._node.op.name)
         t = t._node.inputs[0]
     return names
 
@@ -1294,7 +1296,7 @@ def test_transposed_ingest_matches_array_transpose():
 )
 def test_transposed_ingest_folds_flips_into_one_orientation(arr, code):
     t = Array(arr)
-    assert t._node.op == "orientation"
+    assert t._node.op is Op.orientation
     assert t._node.attrs["orientation"] == code
     assert t._node.inputs[0]._node is None
     np.testing.assert_array_equal(t.realize(), arr)
@@ -1304,7 +1306,7 @@ def test_transposed_ingest_folds_flips_into_one_orientation(arr, code):
 def test_rot90_ingest_builds_the_same_graph_as_array_rot90(k):
     ingested = Array(np.rot90(_RGB_4X6, k))
     rotated = rot90(Array(_RGB_4X6), k)
-    assert ingested._node.op == rotated._node.op == "orientation"
+    assert ingested._node.op is rotated._node.op is Op.orientation
     assert ingested._node.attrs["orientation"] == rotated._node.attrs["orientation"]
     assert ingested._node.inputs[0]._data is not None
     np.testing.assert_array_equal(ingested.realize(), rotated.realize())
@@ -1334,7 +1336,7 @@ def test_stepped_slice_installed_as_view():
     stepped = parent[::2, ::2]
     t = Array(stepped)
     assert t._data is None
-    assert t._node is not None and t._node.op == "view"
+    assert t._node is not None and t._node.op is Op.view
     assert np.shares_memory(t._node.inputs[0]._data, parent)
     assert t.meta.origin == (0, 0)
     assert t.meta.canvas == (0, 0, stepped.shape[1], stepped.shape[0])
@@ -1356,7 +1358,7 @@ def test_reversed_slice_installed_as_view():
     flipped = parent[::-1, ::-1]
     t = Array(flipped)
     assert t._data is None
-    assert t._node is not None and t._node.op == "view"
+    assert t._node is not None and t._node.op is Op.view
     assert np.shares_memory(t._node.inputs[0]._data, parent)
     np.testing.assert_array_equal(t.realize(), flipped)
 
@@ -1366,19 +1368,19 @@ def test_channel_slice_and_pad_installed_as_view():
     gathered = rgb[:, :, :3]
     t = Array(gathered)
     assert t._data is None
-    assert t._node is not None and t._node.op == "view"
+    assert t._node is not None and t._node.op is Op.view
     assert np.shares_memory(t._node.inputs[0]._data, rgb)
     np.testing.assert_array_equal(t.realize(), gathered)
 
     reversed_channels = rgb[:, :, ::-1]
     rev = Array(reversed_channels)
-    assert rev._node is not None and rev._node.op == "view"
+    assert rev._node is not None and rev._node.op is Op.view
     assert np.shares_memory(rev._node.inputs[0]._data, rgb)
     np.testing.assert_array_equal(rev.realize(), reversed_channels)
 
     one = Array(rgb[:, :, 1])
     assert one.shape == (4, 6)
-    assert one._node is not None and one._node.op == "view"
+    assert one._node is not None and one._node.op is Op.view
     np.testing.assert_array_equal(one.realize(), rgb[:, :, 1])
 
     kept = Array(rgb[:, :, 0:1])
@@ -1387,7 +1389,7 @@ def test_channel_slice_and_pad_installed_as_view():
 
     strided_bgr = rgb[::2, 1::2, ::-1]
     mixed = Array(strided_bgr)
-    assert mixed._node is not None and mixed._node.op == "view"
+    assert mixed._node is not None and mixed._node.op is Op.view
     assert np.shares_memory(mixed._node.inputs[0]._data, rgb)
     np.testing.assert_array_equal(mixed.realize(), strided_bgr)
 
@@ -1408,7 +1410,7 @@ def test_padded_pixel_without_channel_axis_installed_as_view():
     )
     t = Array(view)
     assert t._data is None
-    assert t._node is not None and t._node.op == "view"
+    assert t._node is not None and t._node.op is Op.view
     assert np.shares_memory(t._node.inputs[0]._data, raw)
     np.testing.assert_array_equal(t.realize(), view)
 
@@ -1417,7 +1419,7 @@ def test_broadcast_ingests_as_tile_and_odd_pad_still_copies():
     row = np.arange(8, dtype=np.float32)
     broadcast = np.broadcast_to(row, (4, 8))
     t = Array(broadcast)
-    assert t._node is not None and t._node.op == "tile"
+    assert t._node is not None and t._node.op is Op.tile
     assert np.shares_memory(t._node.inputs[0]._data, broadcast)
     np.testing.assert_array_equal(t.realize(), broadcast)
 
@@ -1461,7 +1463,7 @@ def test_padded_camera_frame_installed_as_view(key):
     frame, raw = _padded_xrgb_frame(5, 7)
     view = frame[key]
     t = Array(view)
-    assert t._node is not None and t._node.op == "view"
+    assert t._node is not None and t._node.op is Op.view
     assert np.shares_memory(t._node.inputs[0]._data, raw)
     np.testing.assert_array_equal(t.realize(), view)
 
@@ -1637,7 +1639,7 @@ def test_transposed_padded_rgb888_frame_is_not_copied():
     frame, raw = _padded_rgb888_frame(4, 10, 32)
     for arr in (frame.transpose(1, 0, 2), np.rot90(frame)):
         t = Array(arr)
-        assert t._node.op == "orientation"
+        assert t._node.op is Op.orientation
         assert np.shares_memory(_source_buffer(t), raw)
         np.testing.assert_array_equal(t.realize(), arr)
 

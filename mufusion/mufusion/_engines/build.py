@@ -16,19 +16,96 @@ from typing import Any, Dict, Mapping, NamedTuple, Optional, Tuple
 
 import numpy as np
 
-from .ops import CatalogOp, OpMeta, catalog_op
+from .ops import CatalogOp, Op, OpMeta, catalog_op
 
 
 class OpNode(NamedTuple):
     """A catalog engine op applied to ``inputs``.
 
-    ``attrs`` is ``None`` when the op has none.
+    ``op`` is the catalog op; the engine receives its integer value.
+    ``attrs`` is ``None`` when the op has none. ``wire`` is the integer
+    attrs and the values that are not integers, or ``None`` when the node
+    has no attrs or was built without them resolved.
     """
 
-    op: str
+    op: Op
     inputs: Tuple[Any, ...]
     attrs: Optional[Mapping[str, Any]]
     out_meta: Any
+    wire: Optional[Tuple[Any, ...]] = None
+
+
+# An array whose channels sit on axis 0 is a stack of frames. The node
+# names those with the frame attrs; the catalog lists both.
+_FRAME_ATTRS = {
+    "dest_channels": "dest_frames",
+    "dest_channels_source": "dest_frames_source",
+    "src_channels": "src_frames",
+    "channel_reps": "frame_reps",
+    "channel_before": "frame_before",
+    "channel_after": "frame_after",
+}
+_SCALAR_OPS = frozenset({"add_scalar", "sub_scalar", "mul_scalar", "div_scalar"})
+_TAG_I32 = 0
+_TAG_ENUM = 1
+_TAG_DTYPE = 2
+_TAG_SIDE = 3
+
+
+def _engine_attr_dict(
+    name: str, inputs: Tuple[Any, ...], attrs: Mapping[str, Any]
+) -> Dict[str, Any]:
+    """``attrs`` as the engine reads them.
+
+    On an array whose channels are on axis 0, a channel attr is the frame
+    attr of the same meaning. A scalar op with one value per frame says so.
+    """
+    if not inputs or inputs[0].meta.channel_axis != 0:
+        return dict(attrs)
+    lowered = {_FRAME_ATTRS.get(key, key): value for key, value in attrs.items()}
+    if "frame_reps" in lowered:
+        lowered["channel_reps"] = 1
+    constants = attrs.get("constant_values")
+    if name == "pad" and constants is not None and len(constants) == 6:
+        lowered["constant_values"] = np.concatenate(
+            [constants[:4], np.zeros(2, constants.dtype), constants[4:]]
+        )
+    if name in _SCALAR_OPS and len(attrs["value"]) > 1:
+        lowered["per_frame"] = True
+    return lowered
+
+
+def resolve_wire(
+    spec: CatalogOp, inputs: Tuple[Any, ...], attrs: Optional[Mapping[str, Any]]
+) -> Optional[Tuple[Tuple[Tuple[int, int, int], ...], Tuple[Any, ...]]]:
+    """The integers the wire carries for ``attrs``, and the other values.
+
+    An integer attr is its catalog index, a tag, and the value: an ``i32``
+    or a bool, an enum value's integer in the catalog, or ``dtype.num`` for
+    ``dest_dtype``. A float, an array, or a free string is one of the
+    values beside the integers, and the third number is its position there.
+    ``None`` when the op has no attrs.
+    """
+    if not attrs:
+        return None
+    mapping = _engine_attr_dict(spec.meta.name, inputs, attrs)
+    key_of = {item["key"]: index for index, item in enumerate(spec.attr_specs)}
+    ints: list[Tuple[int, int, int]] = []
+    sides: list[Any] = []
+    for key, value in mapping.items():
+        index = key_of[key]
+        item = spec.attr_specs[index]
+        typ = item["type"]
+        if typ in ("i32", "bool"):
+            ints.append((index, _TAG_I32, int(value)))
+        elif typ == "string" and item.get("values"):
+            ints.append((index, _TAG_ENUM, item["values"][value]))
+        elif typ == "string" and key == "dest_dtype":
+            ints.append((index, _TAG_DTYPE, int(np.dtype(value).num)))
+        else:
+            ints.append((index, _TAG_SIDE, len(sides)))
+            sides.append(value)
+    return (tuple(ints), tuple(sides))
 
 
 def out_dtype(spec: CatalogOp, x: Any, attrs: Optional[Mapping[str, Any]]) -> np.dtype:
@@ -882,7 +959,10 @@ def emit(spec: CatalogOp, x: Any, /, *more: Any, **attrs: Any) -> Any:
         if _same_shape_result(spec, x, inputs, attrs):
             if 0 in x.shape:
                 return _empty_array(x.meta)
-            return Array(_meta=x.meta, _node=OpNode(name, inputs, None, x.meta))
+            return Array(
+                _meta=x.meta,
+                _node=OpNode(spec.meta.op, inputs, None, x.meta),
+            )
         if _checks_its_inputs(spec):
             for index, inp in enumerate(inputs):
                 _check_input(spec.meta, _channels_at(spec, index), inp, index)
@@ -899,7 +979,11 @@ def emit(spec: CatalogOp, x: Any, /, *more: Any, **attrs: Any) -> Any:
     out_meta = infer_out_meta(spec, x, coerced, *more)
     if 0 in out_meta.shape:
         return _empty_array(out_meta)
-    return Array(_meta=out_meta, _node=OpNode(name, inputs, coerced, out_meta))
+    wire = resolve_wire(spec, inputs, coerced)
+    return Array(
+        _meta=out_meta,
+        _node=OpNode(spec.meta.op, inputs, coerced, out_meta, wire),
+    )
 
 
 def _from_shape(
@@ -944,7 +1028,7 @@ def call_op(spec: CatalogOp, x: Any, /, *more: Any, **attrs: Any) -> Any:
     """
     if spec.n_inputs == 0:
         return _from_shape(spec, x, *more, **attrs)
-    if spec.meta.name == "orientation":
+    if spec.meta.op is Op.orientation:
         code = int(attrs.get("orientation", 0))
         # TIFF orientation 1 is identity; skip the node.
         if code == 1:

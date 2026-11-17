@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 import mufusion as mu
+from mufusion._engines.ops import Op
 
 _OPS = {
     "add": operator.add,
@@ -88,7 +89,7 @@ def test_integer_division_gives_float32(dtype):
 @pytest.mark.parametrize("const", [3, 0.75])
 def test_integer_division_reads_the_integers_and_writes_float32(dtype, const):
     got = mu.Array(_source(dtype)) / const
-    assert got._node.op == "div_scalar"
+    assert got._node.op is Op.div_scalar
     assert got.dtype == np.float32
     assert got._node.inputs[0].dtype == np.dtype(dtype)
 

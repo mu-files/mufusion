@@ -5,7 +5,8 @@
 from __future__ import annotations
 
 import operator
-from dataclasses import dataclass, replace
+import struct
+from dataclasses import dataclass, field, replace
 from math import ceil as math_ceil
 from math import isfinite, prod
 from typing import Any, Callable, Optional, Sequence, Tuple
@@ -15,7 +16,7 @@ from numpy.lib.array_utils import normalize_axis_index, normalize_axis_tuple
 from numpy.typing import DTypeLike
 
 from ._engines.build import OpNode, op
-from ._engines.ops import catalog_op
+from ._engines.ops import Op, catalog_op
 
 # The dtypes an array can hold.
 SUPPORTED_DTYPES = tuple(
@@ -103,6 +104,36 @@ type ArithmeticOperand = (
 )
 
 
+def _wire_desc(meta: "ArrayMeta") -> bytes:
+    """The fifteen int32s of ``meta``'s wire desc, with the id slot zero.
+
+    The shape is the buffer the engine reads, so a 1D array is one row.
+    """
+    shape = meta.buffer_shape
+    ndim = len(shape)
+    origin_row, origin_col = meta.origin
+    canvas_x0, canvas_y0, canvas_width, canvas_height = meta.canvas
+    frame_axis = 0 if meta.channel_axis == 0 or meta.ndim == 4 else -1
+    return struct.pack(
+        "15i",
+        0,
+        int(meta.dtype.num),
+        ndim,
+        int(shape[0]),
+        int(shape[1]) if ndim > 1 else 0,
+        int(shape[2]) if ndim > 2 else 0,
+        int(shape[3]) if ndim > 3 else 0,
+        frame_axis,
+        int(origin_row),
+        int(origin_col),
+        int(canvas_x0),
+        int(canvas_y0),
+        int(canvas_width),
+        int(canvas_height),
+        1 if meta.oob_valid else 0,
+    )
+
+
 @dataclass(frozen=True)
 class ArrayMeta:
     # One of ``SUPPORTED_DTYPES``. Any value ``supported_dtype`` accepts is
@@ -135,6 +166,10 @@ class ArrayMeta:
     # slice is false; a ``view`` with the default ``mode="crop_oob_valid"``
     # keeps its parent's value. An array that is its whole canvas is true.
     oob_valid: bool = True
+    # Fifteen int32s of the wire desc, with the id slot zero. Realize
+    # copies these bytes and writes the id. Built here, where the fields
+    # are already in hand.
+    wire_desc: bytes = field(init=False, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "dtype", supported_dtype(self.dtype))
@@ -166,6 +201,7 @@ class ArrayMeta:
         # passed stays as they passed it.
         if self.origin == (0, 0) and self.canvas == (0, 0, 0, 0):
             object.__setattr__(self, "canvas", (0, 0, self.width, self.height))
+        object.__setattr__(self, "wire_desc", _wire_desc(self))
 
     @property
     def size(self) -> int:
@@ -994,7 +1030,6 @@ def _same_shape_binary(name: str, left: "Array", right: "Array") -> Optional["Ar
     engine_op = catalog_op(name)
     if engine_op is None or not engine_op.writes_input_meta():
         return None
-    op_name = engine_op.meta.name
     meta = left._meta
     other = right._meta
     if (
@@ -1007,7 +1042,10 @@ def _same_shape_binary(name: str, left: "Array", right: "Array") -> Optional["Ar
         or not _engine_readable(other)
     ):
         return None
-    return Array(_meta=meta, _node=OpNode(op_name, (left, right), None, meta))
+    return Array(
+        _meta=meta,
+        _node=OpNode(engine_op.meta.op, (left, right), None, meta),
+    )
 
 
 def _scalar_values(
@@ -1841,9 +1879,9 @@ def _node_permutation(array: "Array") -> Optional[Tuple[int, ...]]:
     node = array._node
     if node is None or array.meta != node.out_meta:
         return None
-    if node.op == "transpose":
+    if node.op is Op.transpose:
         return tuple(int(axis) for axis in node.attrs["axes"])
-    if node.op != "orientation" or int(node.attrs["orientation"]) != 5:
+    if node.op is not Op.orientation or int(node.attrs["orientation"]) != 5:
         return None
     input_meta = node.inputs[0].meta
     rows_axis, cols_axis = input_meta.spatial_axes
@@ -2340,7 +2378,7 @@ def _reshape_layout(
     return Array(
         _meta=meta,
         _node=OpNode(
-            op="reshape",
+            op=Op.reshape,
             inputs=(array,),
             attrs=MappingProxyType({"shape": shape_attr}),
             out_meta=meta,

@@ -13,6 +13,7 @@ import pytest
 
 import mufusion as mu
 from mufusion._array import Array
+from mufusion._engines.ops import Op
 
 
 def _image(shape, dtype):
@@ -350,7 +351,7 @@ def test_index_with_an_open_mesh_crops_to_a_mask_box():
 def test_index_with_an_open_mesh_is_one_take_node():
     source = mu.Array(_image((5, 7, 3), np.float32))
     got = source[np.ix_([4, 0], [6, 1, 1])]
-    assert got._node.op == "take"
+    assert got._node.op is Op.take
     assert got._node.inputs == (source,)
     np.testing.assert_array_equal(got._node.attrs["row_indices"], [4, 0])
     np.testing.assert_array_equal(got._node.attrs["col_indices"], [6, 1, 1])

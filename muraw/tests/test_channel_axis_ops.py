@@ -24,7 +24,7 @@ def _chw(height: int = 6, width: int = 9) -> np.ndarray:
 def _op_names(t: Array) -> list[str]:
     names = []
     while t._node is not None:
-        names.append(t._node.op)
+        names.append(t._node.op.name)
         t = t._node.inputs[0]
     return names
 

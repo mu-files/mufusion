@@ -8,6 +8,7 @@ import pytest
 import mufusion as mu
 from mufusion._array import SUPPORTED_DTYPES, Array
 from mufusion._engines.core import _engine_load
+from mufusion._engines.core.engine import wire_graph
 
 
 def _src(dtype: np.dtype) -> np.ndarray:
@@ -25,7 +26,7 @@ def _realize_ops(monkeypatch, array: Array) -> tuple[np.ndarray, list[str]]:
     monkeypatch.setattr(_engine_load, "execute_graph", wrap)
     out = array.realize()
     assert len(calls) == 1
-    return out, [node["op"] for node in calls[0]["nodes"]]
+    return out, [node["op"] for node in wire_graph(calls[0])["nodes"]]
 
 
 @pytest.mark.parametrize("dtype", SUPPORTED_DTYPES, ids=lambda dt: dt.name)

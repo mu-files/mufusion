@@ -12,6 +12,7 @@ import pytest
 
 import mufusion as mu
 from mufusion import Array
+from mufusion._engines.ops import Op
 
 _HEIGHT = 40
 _WIDTH = 53
@@ -393,7 +394,7 @@ def test_apply_opcodes_joins_one_opcode_per_plane_into_one_node():
     src = _image((_HEIGHT, _WIDTH, 3))
     sets = np.reshape(_PER_PLANE_SETS, (3, 4))
     got = apply_opcodes(Array(src), [_plane_opcode(p, sets[p]) for p in range(3)])
-    assert got._node.op == "map_polynomial"
+    assert got._node.op is Op.map_polynomial
     assert got._node.inputs[0]._node is None
     _assert_close(
         got.realize(), _reference(src, **_attrs(3, coefficients=_PER_PLANE_SETS))
@@ -407,7 +408,7 @@ def test_apply_opcodes_keeps_opcodes_with_different_areas_apart():
     sets = np.reshape(_PER_PLANE_SETS, (3, 4))
     opcodes = [_plane_opcode(0, sets[0]), _plane_opcode(1, sets[1], top=5, bottom=30)]
     got = apply_opcodes(Array(src), opcodes)
-    assert got._node.inputs[0]._node.op == "map_polynomial"
+    assert got._node.inputs[0]._node.op is Op.map_polynomial
     want = _reference(src, **_attrs(3, num_planes=1, coefficients=sets[0]))
     want = _reference(
         want,

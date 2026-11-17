@@ -9,12 +9,17 @@ import mufusion as mu
 from mufusion._array import Array
 from mufusion._engines.build import infer_out_meta
 from mufusion._engines.ops import OPS_BY_NAME
-from mufusion._engines.tools.gen_ops import validate_ops
+from mufusion._engines.tools.gen_ops import (
+    load_ops_yaml,
+    resolve_attr_enums,
+    validate_ops,
+)
 
 
-def _catalog_op(name, channels, **props):
+def _catalog_op(name, channels, op_id=0, **props):
     return {
         "name": name,
+        "id": op_id,
         "inputs": [{"channels": channels}],
         "outputs": [{"channels": "same"}],
         **props,
@@ -45,11 +50,50 @@ def test_gen_ops_rejects_property_violations(op, message):
 def test_gen_ops_accepts_consistent_properties():
     validate_ops(
         [
-            _catalog_op("cfa_thing", 1, is_cfa=True, requires_2d=True),
-            _catalog_op("rgb_thing", 3, is_rgb=True),
-            _catalog_op("warp_thing", "any", requires_2d=True),
+            _catalog_op("cfa_thing", 1, 0, is_cfa=True, requires_2d=True),
+            _catalog_op("rgb_thing", 3, 1, is_rgb=True),
+            _catalog_op("warp_thing", "any", 2, requires_2d=True),
         ]
     )
+
+
+@pytest.mark.parametrize(
+    ("ops", "message"),
+    [
+        ([_catalog_op("thing", 1, None)], "id must be a non-negative integer"),
+        ([_catalog_op("thing", 1, -1)], "id must be a non-negative integer"),
+        ([_catalog_op("thing", 1, 2.0)], "id must be a non-negative integer"),
+        (
+            [_catalog_op("thing", 1, 4), _catalog_op("other", 1, 4)],
+            "id 4 is already the id of 'thing'",
+        ),
+    ],
+)
+def test_gen_ops_rejects_a_missing_or_repeated_id(ops, message):
+    with pytest.raises(ValueError, match=message):
+        validate_ops(ops)
+
+
+@pytest.mark.parametrize(
+    ("values", "message"),
+    [
+        (["edge", "reflect"], "must map each value to an integer"),
+        ({"edge": None}, "must be a non-negative integer"),
+        ({"edge": -1}, "must be a non-negative integer"),
+        ({"edge": 0, "reflect": 0}, "0 is already the integer of 'edge'"),
+        ({"two words": 0}, "must be an identifier"),
+    ],
+)
+def test_gen_ops_rejects_an_enum_without_distinct_integers(values, message):
+    with pytest.raises(ValueError, match=message):
+        resolve_attr_enums({"enums": {"pad_mode": values}, "ops": []})
+
+
+def test_gen_ops_rejects_a_repeated_yaml_key(tmp_path):
+    path = tmp_path / "ops.yaml"
+    path.write_text("enums:\n  pad_mode:\n    edge: 0\n    edge: 1\nops: []\n")
+    with pytest.raises(ValueError, match="line 4: key 'edge' repeats"):
+        load_ops_yaml(path)
 
 
 @pytest.mark.parametrize(

@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 import mufusion as mu
+from mufusion._engines.ops import Op
 
 
 def _abs(lib, x):
@@ -81,7 +82,7 @@ def test_abs_clears_the_sign(dtype):
     values = _EDGES.astype(dtype)
     got = _abs(mu, mu.Array(values))
     _check(got, _abs(np, values))
-    assert got._node.op == "abs"
+    assert got._node.op is Op.abs
 
 
 @pytest.mark.parametrize("dtype", ["uint8", "uint16"])
@@ -90,7 +91,7 @@ def test_negative_of_an_unsigned_integer_saturates_to_zero(dtype):
     values = np.arange(23, dtype=dtype).reshape(1, 23)
     got = _negative(mu, mu.Array(values))
     _check(got, np.zeros_like(values))
-    assert got._node.op == "negative"
+    assert got._node.op is Op.negative
     by_operator = _by_operator(mu, mu.Array(values))
     _check(by_operator, np.zeros_like(values))
 
@@ -102,7 +103,7 @@ def test_negative_flips_the_sign(dtype):
     got = _negative(mu, array)
     _check(got, _negative(np, values))
     _check(_by_operator(mu, array), _by_operator(np, values))
-    assert got._node.op == "negative"
+    assert got._node.op is Op.negative
 
 
 def test_negative_of_a_bool_raises():

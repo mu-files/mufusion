@@ -17,6 +17,7 @@ import numpy as np
 from .._array import Array, ArrayMeta, _seal_ndarray, supported_dtype
 from .._timing import PerfTimer
 from .build import OpNode, check_engine_layout, emit, op
+from .ops import Op
 
 __all__ = [
     "Engine",
@@ -307,7 +308,7 @@ def realize(
         out is not None
         and bound is out
         and node is not None
-        and node.op != "reshape"
+        and node.op is not Op.reshape
         and _sources_only(node)
     ):
         _run_op_arrays([root], _source_values(node), root, output=out)
@@ -316,7 +317,7 @@ def realize(
         return out
 
     source = root
-    while source._node is not None and source._node.op == "reshape":
+    while source._node is not None and source._node.op is Op.reshape:
         if source._data is not None and not force_recompute:
             break
         source = source._node.inputs[0]

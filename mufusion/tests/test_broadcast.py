@@ -7,13 +7,14 @@ import pytest
 
 import mufusion as mu
 from mufusion._array import Array
+from mufusion._engines.ops import Op
 
 
 def _ops(array: Array) -> list[tuple[str, dict]]:
     found = []
     current = array
     while current._node is not None:
-        found.append((current._node.op, dict(current._node.attrs or {})))
+        found.append((current._node.op.name, dict(current._node.attrs or {})))
         current = current._node.inputs[0]
     return found
 
@@ -90,7 +91,7 @@ def test_broadcast_ingest_shares_memory():
     for src, shape in cases:
         broadcast = np.broadcast_to(src, shape)
         array = Array(broadcast)
-        assert array._node is not None and array._node.op == "tile"
+        assert array._node is not None and array._node.op is Op.tile
         assert np.shares_memory(array._node.inputs[0]._data, src)
         np.testing.assert_array_equal(array.realize(), broadcast)
 
@@ -98,7 +99,7 @@ def test_broadcast_ingest_shares_memory():
 def test_sliced_broadcast_matches_numpy():
     stretched = np.broadcast_to(np.arange(6, dtype=np.float32), (4, 6))[::2, 1:]
     array = Array(stretched)
-    assert array._node is not None and array._node.op == "tile"
+    assert array._node is not None and array._node.op is Op.tile
     np.testing.assert_array_equal(array.realize(), stretched)
 
 

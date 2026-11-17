@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 import mufusion as mu
+from mufusion._engines.ops import Op
 
 _WEIGHTS = np.array([0.299, 0.587, 0.114], dtype=np.float32)
 
@@ -58,7 +59,7 @@ def test_rgb_to_gray_matches_the_weights(dtype: str) -> None:
     rgb = _image(dtype)
     got = mu.convert_colormodel(rgb, "RGB", "GRAY")
     assert got._node is not None
-    assert got._node.op == "convert_colormodel"
+    assert got._node.op is Op.convert_colormodel
     _check(got, _gray(rgb))
 
 

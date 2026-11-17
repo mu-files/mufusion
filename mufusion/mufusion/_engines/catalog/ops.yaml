@@ -13,6 +13,11 @@
 # keyed by engine name. An engine ignores the keys of other engines and
 # strictly validates its own.
 #
+# id: the integer every engine and the Python API use for the op. Each
+#   op has one, they are distinct, and an op keeps its id when ops are
+#   added, removed, or reordered. A new op takes an id no op has used.
+#   Both generators reject a missing or repeated id.
+#
 # inputs/outputs: one output. Any number of inputs (fill has none), one
 #   entry per input, in node order.
 #   variable: true on the last input entry means a node has that input one
@@ -66,41 +71,45 @@
 
 version: 1
 
-# Shared attr value sets. A string attr references one with `enum: <name>`;
-# gen_ops inlines the values into the generated attr spec for validation.
+# Shared attr value sets. A string attr references one with `enum: <name>`.
+# Each value is a name, which is what the caller writes, and the integer
+# every engine and the Python API use for it. Within an enum the integers
+# are distinct, and a value keeps its integer when values are added,
+# removed, or reordered; a new value takes an integer no value of that
+# enum has used. Both generators reject a missing or repeated integer.
 enums:
   pad_mode:
-    - constant
-    - edge
-    - symmetric
-    - reflect
+    constant: 0
+    edge: 1
+    symmetric: 2
+    reflect: 3
   ramp_along:
-    - columns
-    - rows
+    columns: 0
+    rows: 1
   view_mode:
-    - crop_oob_valid
-    - crop_oob_invalid
-    - crop_reset_canvas
+    crop_oob_valid: 0
+    crop_oob_invalid: 1
+    crop_reset_canvas: 2
   demosaic_algorithm:
-    - bilinear
-    - ea
-    - ea_fast
+    bilinear: 0
+    ea: 1
+    ea_fast: 2
   color_model:
-    - RGB
-    - GRAY
-    - YUV
-    - YCrCb
-    - HSV
-    - HLS
+    RGB: 0
+    GRAY: 1
+    YUV: 2
+    YCrCb: 3
+    HSV: 4
+    HLS: 5
   gain_clamp:
-    - none
-    - max_one
-    - zero_one
+    none: 0
+    max_one: 1
+    zero_one: 2
   resize_interpolation:
-    - auto
-    - nearest
-    - area
-    - bilinear
+    auto: 0
+    nearest: 1
+    area: 2
+    bilinear: 3
 
 ops:
   # Arithmetic with a constant: x + value, x - value, x * value, x / value.
@@ -112,6 +121,7 @@ ops:
   # writes float32 for an integer input. reverse: true computes value - x
   # and value / x.
   - name: add_scalar
+    id: 0
     needs_frame_index: true
     inputs:
       - channels: any
@@ -127,6 +137,7 @@ ops:
         optional: true
 
   - name: sub_scalar
+    id: 1
     needs_frame_index: true
     inputs:
       - channels: any
@@ -146,6 +157,7 @@ ops:
         optional: true
 
   - name: mul_scalar
+    id: 2
     needs_frame_index: true
     inputs:
       - channels: any
@@ -161,6 +173,7 @@ ops:
         optional: true
 
   - name: div_scalar
+    id: 3
     needs_frame_index: true
     inputs:
       - channels: any
@@ -185,6 +198,7 @@ ops:
   # by zero writes a signed infinity, 0/0 and an infinite dividend over a
   # finite divisor are NaN, and -0 keeps its sign. reverse puts value first.
   - name: floor_div_scalar
+    id: 4
     needs_frame_index: true
     inputs:
       - channels: any
@@ -206,6 +220,7 @@ ops:
   # The smaller of each sample and value. The result has the input's dtype.
   # A NaN on either side gives NaN. The minimum of +0 and -0 is -0.
   - name: minimum_scalar
+    id: 5
     needs_frame_index: true
     inputs:
       - channels: any
@@ -223,6 +238,7 @@ ops:
   # The larger of each sample and value. The result has the input's dtype.
   # A NaN on either side gives NaN. The maximum of +0 and -0 is +0.
   - name: maximum_scalar
+    id: 6
     needs_frame_index: true
     inputs:
       - channels: any
@@ -245,6 +261,7 @@ ops:
   # them; every engine saturates. divide writes float32 for integer
   # inputs.
   - name: add
+    id: 7
     needs_frame_index: true
     inputs:
       - channels: any
@@ -255,6 +272,7 @@ ops:
     attrs: []
 
   - name: subtract
+    id: 8
     needs_frame_index: true
     inputs:
       - channels: any
@@ -265,6 +283,7 @@ ops:
     attrs: []
 
   - name: multiply
+    id: 9
     needs_frame_index: true
     inputs:
       - channels: any
@@ -275,6 +294,7 @@ ops:
     attrs: []
 
   - name: divide
+    id: 10
     needs_frame_index: true
     inputs:
       - channels: any
@@ -291,6 +311,7 @@ ops:
   # an infinite dividend over a finite divisor are NaN, and -0 keeps its
   # sign.
   - name: floor_divide
+    id: 11
     needs_frame_index: true
     inputs:
       - channels: any
@@ -304,6 +325,7 @@ ops:
   # inputs' dtype. A NaN on either side gives NaN. The minimum of +0 and
   # -0 is -0.
   - name: minimum
+    id: 12
     needs_frame_index: true
     inputs:
       - channels: any
@@ -317,6 +339,7 @@ ops:
   # inputs' dtype. A NaN on either side gives NaN. The maximum of +0 and
   # -0 is +0.
   - name: maximum
+    id: 13
     needs_frame_index: true
     inputs:
       - channels: any
@@ -331,6 +354,7 @@ ops:
   # frames, rows, columns, and channels match the output's, or are 1
   # and are read at index 0 for every output index.
   - name: logical_and
+    id: 14
     needs_frame_index: true
     inputs:
       - channels: any
@@ -342,6 +366,7 @@ ops:
     attrs: []
 
   - name: logical_or
+    id: 15
     needs_frame_index: true
     inputs:
       - channels: any
@@ -353,6 +378,7 @@ ops:
     attrs: []
 
   - name: logical_xor
+    id: 16
     needs_frame_index: true
     inputs:
       - channels: any
@@ -366,6 +392,7 @@ ops:
   # Nonzero is false, including NaN and inf. +0 and -0 are true. The
   # result is bool.
   - name: logical_not
+    id: 17
     inputs:
       - channels: any
     outputs:
@@ -378,6 +405,7 @@ ops:
   # input's frames, rows, columns, and channels match the output's, or
   # are 1 and are read at index 0 for every output index.
   - name: bitwise_and
+    id: 18
     needs_frame_index: true
     inputs:
       - channels: any
@@ -388,6 +416,7 @@ ops:
     attrs: []
 
   - name: bitwise_or
+    id: 19
     needs_frame_index: true
     inputs:
       - channels: any
@@ -398,6 +427,7 @@ ops:
     attrs: []
 
   - name: bitwise_xor
+    id: 20
     needs_frame_index: true
     inputs:
       - channels: any
@@ -410,6 +440,7 @@ ops:
   # The complement of an integer: every bit flips, and the result has
   # the input's dtype. A bool exchanges 0 and 1.
   - name: bitwise_not
+    id: 21
     inputs:
       - channels: any
     outputs:
@@ -420,6 +451,7 @@ ops:
   # equal to the width stores 0. Both inputs have the result's dtype.
   # The inputs broadcast as bitwise_and does.
   - name: left_shift
+    id: 22
     needs_frame_index: true
     inputs:
       - channels: any
@@ -430,6 +462,7 @@ ops:
     attrs: []
 
   - name: right_shift
+    id: 23
     needs_frame_index: true
     inputs:
       - channels: any
@@ -441,6 +474,7 @@ ops:
 
   # The number of set bits in each sample, written as uint8.
   - name: bitwise_count
+    id: 24
     inputs:
       - channels: any
     outputs:
@@ -452,6 +486,7 @@ ops:
   # float32 input keeps its dtype. A bool or uint8 input gives float16, and
   # a uint16 input gives float32.
   - name: sqrt
+    id: 25
     inputs:
       - channels: any
     outputs:
@@ -464,6 +499,7 @@ ops:
   # and a NaN stays NaN. A float16 or float32 input keeps its dtype. A
   # bool or uint8 input gives float16, and a uint16 input gives float32.
   - name: cbrt
+    id: 26
     inputs:
       - channels: any
     outputs:
@@ -475,6 +511,7 @@ ops:
   # is NaN. A float16 or float32 input keeps its dtype. A bool or uint8
   # input gives float16, and a uint16 input gives float32.
   - name: sin
+    id: 27
     inputs:
       - channels: any
     outputs:
@@ -486,6 +523,7 @@ ops:
   # sample is NaN. A float16 or float32 input keeps its dtype. A bool or
   # uint8 input gives float16, and a uint16 input gives float32.
   - name: cos
+    id: 28
     inputs:
       - channels: any
     outputs:
@@ -497,6 +535,7 @@ ops:
   # sample is NaN. A float16 or float32 input keeps its dtype. A bool or
   # uint8 input gives float16, and a uint16 input gives float32.
   - name: tan
+    id: 29
     inputs:
       - channels: any
     outputs:
@@ -508,6 +547,7 @@ ops:
   # outside [-1, 1] is NaN. A float16 or float32 input keeps its dtype. A
   # bool or uint8 input gives float16, and a uint16 input gives float32.
   - name: arcsin
+    id: 30
     inputs:
       - channels: any
     outputs:
@@ -519,6 +559,7 @@ ops:
   # outside [-1, 1] is NaN. A float16 or float32 input keeps its dtype. A
   # bool or uint8 input gives float16, and a uint16 input gives float32.
   - name: arccos
+    id: 31
     inputs:
       - channels: any
     outputs:
@@ -531,6 +572,7 @@ ops:
   # dtype. A bool or uint8 input gives float16, and a uint16 input gives
   # float32.
   - name: arctan
+    id: 32
     inputs:
       - channels: any
     outputs:
@@ -543,6 +585,7 @@ ops:
   # to 0. A float16 or float32 input keeps its dtype. A bool or uint8 input
   # gives float16, and a uint16 input gives float32.
   - name: exp
+    id: 33
     inputs:
       - channels: any
     outputs:
@@ -555,6 +598,7 @@ ops:
   # float16 or float32 input keeps its dtype. A bool or uint8 input gives
   # float16, and a uint16 input gives float32.
   - name: exp2
+    id: 34
     inputs:
       - channels: any
     outputs:
@@ -567,6 +611,7 @@ ops:
   # input keeps its dtype. A bool or uint8 input gives float16, and a uint16
   # input gives float32.
   - name: expm1
+    id: 35
     inputs:
       - channels: any
     outputs:
@@ -579,6 +624,7 @@ ops:
   # or float32 input keeps its dtype. A bool or uint8 input gives float16,
   # and a uint16 input gives float32.
   - name: log
+    id: 36
     inputs:
       - channels: any
     outputs:
@@ -592,6 +638,7 @@ ops:
   # dtype. A bool or uint8 input gives float16, and a uint16 input gives
   # float32.
   - name: log2
+    id: 37
     inputs:
       - channels: any
     outputs:
@@ -604,6 +651,7 @@ ops:
   # or float32 input keeps its dtype. A bool or uint8 input gives float16,
   # and a uint16 input gives float32.
   - name: log10
+    id: 38
     inputs:
       - channels: any
     outputs:
@@ -616,6 +664,7 @@ ops:
   # a NaN stays NaN. A float16 or float32 input keeps its dtype. A bool or
   # uint8 input gives float16, and a uint16 input gives float32.
   - name: log1p
+    id: 39
     inputs:
       - channels: any
     outputs:
@@ -627,6 +676,7 @@ ops:
   # even integer. A float16 or float32 input keeps its dtype. A bool or
   # uint8 input gives float16, and a uint16 input gives float32.
   - name: rint
+    id: 40
     inputs:
       - channels: any
     outputs:
@@ -637,6 +687,7 @@ ops:
   # Each sample rounded toward negative infinity. The result has the
   # input's dtype. A bool or integer sample is unchanged.
   - name: floor
+    id: 41
     inputs:
       - channels: any
     outputs:
@@ -646,6 +697,7 @@ ops:
   # Each sample rounded toward positive infinity. The result has the
   # input's dtype. A bool or integer sample is unchanged.
   - name: ceil
+    id: 42
     inputs:
       - channels: any
     outputs:
@@ -655,6 +707,7 @@ ops:
   # Each sample rounded toward zero. The result has the input's dtype. A
   # bool or integer sample is unchanged, and trunc of -0 is -0.
   - name: trunc
+    id: 43
     inputs:
       - channels: any
     outputs:
@@ -665,6 +718,7 @@ ops:
   # A bool or integer sample is unchanged. -0 becomes +0, and a NaN stays
   # a NaN.
   - name: abs
+    id: 44
     inputs:
       - channels: any
     outputs:
@@ -675,6 +729,7 @@ ops:
   # +0 becomes -0 and -0 becomes +0. A NaN keeps a flipped sign bit. An
   # integer result saturates, so a uint8 or uint16 sample becomes 0.
   - name: negative
+    id: 45
     inputs:
       - channels: any
     outputs:
@@ -689,6 +744,7 @@ ops:
   # does not fit the dtype wraps. An integer sample with a non-negative
   # `decimals` is unchanged.
   - name: round
+    id: 46
     inputs:
       - channels: any
     outputs:
@@ -702,6 +758,7 @@ ops:
   # does not overflow. The inputs broadcast as add does. A float16 or
   # float32 input keeps its dtype. An integer input gives float32.
   - name: hypot
+    id: 47
     needs_frame_index: true
     inputs:
       - channels: any
@@ -735,6 +792,7 @@ ops:
   # otherwise. A base of 1 raised to a non-finite exponent is NaN, and a
   # negative zero loses its sign.
   - name: power
+    id: 48
     needs_frame_index: true
     inputs:
       - channels: any
@@ -754,6 +812,7 @@ ops:
   # keeps its dtype. A bool or uint8 input gives float16, and a uint16
   # input gives float32.
   - name: arctan2
+    id: 49
     needs_frame_index: true
     inputs:
       - channels: any
@@ -786,6 +845,7 @@ ops:
   # the same for frames. A source less precise than the base is converted
   # to the base's dtype.
   - name: composite
+    id: 50
     needs_frame_index: true
     inputs:
       - channels: any
@@ -829,6 +889,7 @@ ops:
 
   # Constant dest: no input. Shape/dtype live on the output array.
   - name: fill
+    id: 51
     inputs: []
     outputs:
       - channels: same
@@ -842,6 +903,7 @@ ops:
   # is the column. along=rows: one component per column, the index is the
   # row. stop, when set, replaces the last sample on that axis.
   - name: ramp
+    id: 52
     inputs: []
     outputs:
       - channels: same
@@ -867,6 +929,7 @@ ops:
   # y0 + row * spacing_y (0 and 1 when not set), and r is its distance
   # from (center_x, center_y) divided by radius.
   - name: radial_polynomial
+    id: 53
     requires_2d: true
     inputs: []
     outputs:
@@ -908,6 +971,7 @@ ops:
 
   # ROI view: emit meta via geometry: view (_out_meta_view).
   - name: view
+    id: 54
     needs_frame_index: true
     inputs:
       - channels: any
@@ -969,6 +1033,7 @@ ops:
   # channel of the source, and needs mode constant, no constant_values and
   # no channel pad. The fill is rounded and saturated to the dtype.
   - name: pad
+    id: 55
     needs_frame_index: true
     inputs:
       - channels: any
@@ -1027,6 +1092,7 @@ ops:
   # col_reps: dest column x reads source column
   # (x % (width * col_repeats)) // col_repeats, and rows likewise.
   - name: tile
+    id: 56
     needs_frame_index: true
     inputs:
       - channels: any
@@ -1061,6 +1127,7 @@ ops:
   # column col_indices[x]. A missing list is the identity. Every index is
   # in range of the source; indices may repeat, skip, and reorder.
   - name: take
+    id: 57
     inputs:
       - channels: any
     outputs:
@@ -1107,6 +1174,7 @@ ops:
   # (C, H, W) array), 0 when absent. The result has the source's dtype; an
   # integer result is rounded to nearest and saturated.
   - name: resize
+    id: 58
     requires_2d: true
     inputs:
       - channels: any
@@ -1145,6 +1213,7 @@ ops:
 
   # TIFF/EXIF orientation 1–8: emit meta via geometry: orientation.
   - name: orientation
+    id: 59
     inputs:
       - channels: any
     outputs:
@@ -1161,6 +1230,7 @@ ops:
   # builder emits it: identity emits nothing, and the permutations that are
   # an orientation or a view emit those ops.
   - name: transpose
+    id: 60
     inputs:
       - channels: any
     outputs:
@@ -1176,6 +1246,7 @@ ops:
   # (count 0 is variable), with the same sample count as the input. The
   # dtype does not change.
   - name: reshape
+    id: 61
     inputs:
       - channels: any
     outputs:
@@ -1194,6 +1265,7 @@ ops:
   # the input's canvas, so a crop that keeps its parent's canvas keeps its
   # parent's pattern.
   - name: cfa_demosaic
+    id: 62
     is_cfa: true
     requires_2d: true
     inputs:
@@ -1219,6 +1291,7 @@ ops:
   # `columns` channels. Up to 32 input and 32 output channels. Computed in
   # float32; integer results round to nearest and saturate.
   - name: matmul
+    id: 63
     inputs:
       - channels: any
     outputs:
@@ -1246,6 +1319,7 @@ ops:
   # float16. The same model is not a node: the caller returns the
   # input. YUV, YCrCb, HSV, and HLS are named and not computed yet.
   - name: convert_colormodel
+    id: 64
     inputs:
       - channels: any
     outputs:
@@ -1261,6 +1335,7 @@ ops:
         enum: color_model
 
   - name: rgb_matrix_3x3
+    id: 65
     is_rgb: true
     inputs:
       - channels: 3
@@ -1272,6 +1347,7 @@ ops:
         count: 9
 
   - name: lut
+    id: 66
     inputs:
       - channels: any
     outputs:
@@ -1282,6 +1358,7 @@ ops:
         count: 0  # any length >= 1
 
   - name: convert_dtype
+    id: 67
     inputs:
       - channels: any
     outputs:
@@ -1317,6 +1394,7 @@ ops:
   # NaN and inf, is true. A bool sample becomes 0 or 1 in the destination
   # dtype.
   - name: cast_dtype
+    id: 68
     inputs:
       - channels: any
     outputs:
@@ -1329,6 +1407,7 @@ ops:
         count: 1
 
   - name: mono_lut
+    id: 69
     inputs:
       - channels: 1
     outputs:
@@ -1350,6 +1429,7 @@ ops:
         count: 1
 
   - name: rgb_transform
+    id: 70
     is_rgb: true
     inputs:
       - channels: 3
@@ -1384,6 +1464,7 @@ ops:
         count: 1
 
   - name: rgb_clip_and_transform
+    id: 71
     is_rgb: true
     inputs:
       - channels: 3
@@ -1409,6 +1490,7 @@ ops:
   # the input's canvas, so a crop that keeps its parent's canvas keeps its
   # parent's black.
   - name: cfa_normalize_raw
+    id: 72
     is_cfa: true
     requires_2d: true
     inputs:
@@ -1443,6 +1525,7 @@ ops:
         optional: true
 
   - name: rgb_normalize_raw
+    id: 73
     is_rgb: true
     requires_2d: true
     inputs:
@@ -1483,6 +1566,7 @@ ops:
   # DNG table, hue-major within a plane: [hue][sat][3] of
   # (hue_shift_deg, sat_scale, val_scale).
   - name: rgb_apply_hue_sat_map
+    id: 74
     is_rgb: true
     inputs:
       - channels: 3
@@ -1511,6 +1595,7 @@ ops:
   # — note value is the outermost axis in the data even though it is the
   # third entry of the DNG dims tag.
   - name: rgb_apply_hue_sat_val_map
+    id: 75
     is_rgb: true
     inputs:
       - channels: 3
@@ -1552,6 +1637,7 @@ ops:
   # zero_one (DNG without overrange support clamps to [0, 1]). The result
   # has x's dtype.
   - name: rgb_apply_gain_table_map
+    id: 76
     is_rgb: true
     requires_2d: true
     inputs:
@@ -1592,6 +1678,7 @@ ops:
         optional: true
 
   - name: warp_rectilinear
+    id: 77
     needs_frame_index: true
     requires_2d: true
     inputs:
@@ -1641,6 +1728,7 @@ ops:
   # multiplied by the gain, rounded, and saturated at 65535 whatever clamp
   # is.
   - name: apply_gain_map
+    id: 78
     needs_frame_index: true
     requires_2d: true
     inputs:
@@ -1711,6 +1799,7 @@ ops:
   # one set per plane. A plane is a channel, or a frame of a (C, H, W)
   # array.
   - name: map_polynomial
+    id: 79
     needs_frame_index: true
     requires_2d: true
     inputs:
@@ -1768,6 +1857,7 @@ ops:
   # outer rows or columns. A sample with no good neighbour keeps the
   # constant.
   - name: cfa_fix_bad_pixels_constant
+    id: 80
     is_cfa: true
     requires_2d: true
     inputs:

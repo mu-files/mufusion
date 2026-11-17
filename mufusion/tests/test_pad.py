@@ -7,6 +7,7 @@ import pytest
 
 import mufusion as mu
 from mufusion._array import Array
+from mufusion._engines.ops import Op
 
 
 def test_pad_emit_meta_starts_its_own_canvas():
@@ -15,7 +16,7 @@ def test_pad_emit_meta_starts_its_own_canvas():
     assert t.meta.height == 6 and t.meta.width == 8
     assert t.meta.origin == (0, 0)
     assert t.meta.canvas == (0, 0, 8, 6)
-    assert t._node is not None and t._node.op == "pad"
+    assert t._node is not None and t._node.op is Op.pad
 
 
 def test_pad_width_shapes():

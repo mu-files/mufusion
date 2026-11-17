@@ -7,13 +7,14 @@ import pytest
 
 import mufusion as mu
 from mufusion._array import Array
+from mufusion._engines.ops import Op
 
 
 def test_zeros_is_lazy_then_realizes():
     z = mu.zeros((3, 4))
     assert z._data is None
     assert z._node is not None
-    assert z._node.op == "fill"
+    assert z._node.op is Op.fill
     assert z._node.inputs == ()
     assert z.dtype == np.float32
     assert z.shape == (3, 4)

@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 import mufusion as mu
+from mufusion._engines.ops import Op
 
 _OPS = {
     "add": operator.add,
@@ -152,8 +153,8 @@ def test_a_float_ndarray_makes_a_uint8_array_float32():
 
 def test_per_channel_constants_use_the_scalar_op_and_others_the_two_input_op():
     arr = mu.Array(np.ones((4, 5, 3), dtype=np.float32))
-    assert (arr * [1.0, 1.5, 2.5])._node.op == "mul_scalar"
-    assert (arr * np.ones((4, 5, 1)))._node.op == "multiply"
+    assert (arr * [1.0, 1.5, 2.5])._node.op is Op.mul_scalar
+    assert (arr * np.ones((4, 5, 1)))._node.op is Op.multiply
 
 
 def test_chw_arrays_broadcast_per_channel():
@@ -175,7 +176,7 @@ def test_arrays_read_differently_by_the_engine_are_not_supported_yet():
 def test_sparse_meshgrid_sum_builds_no_full_grid():
     x, y = mu.meshgrid(mu.linspace(-1.0, 1.0, 7), mu.linspace(0.0, 2.0, 4), sparse=True)
     got = x + y
-    assert got._node.op == "add"
+    assert got._node.op is Op.add
     assert [inp.shape for inp in got._node.inputs] == [(1, 7), (4, 1)]
     _check(got, np.asarray(x) + np.asarray(y))
 
@@ -224,7 +225,7 @@ def test_integer_division_reads_the_integers_and_writes_float32(dtype):
     first = mu.Array(_source(dtype, (3, 4), 14))
     second = mu.Array(_source(dtype, (3, 4), 15))
     got = first / second
-    assert got._node.op == "divide"
+    assert got._node.op is Op.divide
     assert got.dtype == np.float32
     assert got.meta is not first.meta
     assert [inp.dtype for inp in got._node.inputs] == [np.dtype(dtype)] * 2
@@ -250,7 +251,7 @@ def test_a_same_shape_sum_keeps_the_input_meta(monkeypatch):
         got = x + y
         assert got.meta is x.meta
         assert got._node.out_meta is x.meta
-        assert got._node.op == "add"
+        assert got._node.op is Op.add
 
 
 def test_a_same_shape_subtract_builds_the_node_directly(monkeypatch):
@@ -264,7 +265,7 @@ def test_a_same_shape_subtract_builds_the_node_directly(monkeypatch):
     y = mu.Array(np.arange(20, dtype=np.float32).reshape(4, 5) + np.float32(1))
     got = x - y
     assert got.meta is x.meta
-    assert got._node.op == "subtract"
+    assert got._node.op is Op.subtract
     assert got._node.inputs == (x, y)
     assert got._node.attrs is None
     np.testing.assert_array_equal(got.realize(), np.asarray(x) - np.asarray(y))

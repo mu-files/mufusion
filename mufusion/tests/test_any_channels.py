@@ -8,6 +8,7 @@ import pytest
 import mufusion as mu
 from mufusion._array import Array
 from mufusion._engines.core import _engine_load
+from mufusion._engines.core.engine import wire_graph
 
 
 def _hwc(channels: int) -> np.ndarray:
@@ -25,7 +26,7 @@ def _realize_graph(monkeypatch, array: Array) -> tuple[np.ndarray, dict]:
     monkeypatch.setattr(_engine_load, "execute_graph", wrap)
     out = array.realize()
     assert len(calls) == 1
-    return out, calls[0]
+    return out, wire_graph(calls[0])
 
 
 def _desc_channels(desc: dict) -> int:

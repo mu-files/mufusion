@@ -8,6 +8,7 @@ from conftest import HAS_VNG
 
 import mufusion as mu
 from mufusion import Array
+from mufusion._engines.ops import Op
 from muraw.raw_render import DemosaicAlgorithm, demosaic
 from muraw.tiff_metadata import Orientation
 
@@ -198,7 +199,7 @@ def test_newaxis_lifts_mono_to_rank3():
     assert ingested[:, :, 0].shape == (4, 5)
     lazy = mu.zeros((4, 5))
     lazy_lifted = lazy[:, :, None]
-    assert lazy_lifted._node.op == "reshape"
+    assert lazy_lifted._node.op is Op.reshape
     assert lazy_lifted._node.inputs == (lazy,)
     assert lazy_lifted.shape == (4, 5, 1)
     np.testing.assert_array_equal(
@@ -208,7 +209,7 @@ def test_newaxis_lifts_mono_to_rank3():
     assert filled.shape == (2, 3, 1)
     dropped = filled[:, :, 0]
     assert dropped.shape == (2, 3)
-    assert dropped._node.op == "reshape"
+    assert dropped._node.op is Op.reshape
     assert dropped._node.inputs == (filled,)
     np.testing.assert_array_equal(
         filled.realize(), np.zeros((2, 3, 1), dtype=np.float32)
@@ -367,7 +368,7 @@ def test_reverse_crop_bounds_reads_view_does_not():
     viewed = t.view(key)
     cropped = t.crop(key)
     want = src[key]
-    assert viewed._node is not None and viewed._node.op == "view"
+    assert viewed._node is not None and viewed._node.op is Op.view
     np.testing.assert_array_equal(viewed.realize(), want)
     np.testing.assert_array_equal(cropped.realize(), want)
     # First sample is source (row 4, col 1). The crop's readable rect sits

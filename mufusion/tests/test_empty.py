@@ -14,6 +14,7 @@ import pytest
 import mufusion as mu
 from mufusion._array import ArrayMeta
 from mufusion._engines.graph import OpNode, get_default_engine
+from mufusion._engines.ops import Op
 
 # (shape, channel_axis) of each empty array, on every layout mu holds.
 EMPTY = {
@@ -196,7 +197,7 @@ def test_the_core_engine_rejects_an_empty_array():
     meta = ArrayMeta(shape=(0, 3), dtype=np.dtype(np.float32))
     empty = mu.Array(
         _meta=meta,
-        _node=OpNode(op="fill", inputs=(), attrs={"value": [0.0]}, out_meta=meta),
+        _node=OpNode(op=Op.fill, inputs=(), attrs={"value": [0.0]}, out_meta=meta),
     )
     with pytest.raises(NotImplementedError, match="empty"):
         get_default_engine().execute([empty], {}, empty)

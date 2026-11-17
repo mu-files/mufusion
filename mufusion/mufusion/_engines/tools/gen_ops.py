@@ -97,6 +97,8 @@ def load_ops_yaml(path: Path) -> dict[str, Any]:
             k, _, v = content.partition(":")
             k = k.strip()
             v = v.strip()
+            if k in result:
+                raise ValueError(f"line {lineno}: key {k!r} repeats")
             i += 1
             if v == "":
                 child, i = parse_block(i, map_indent)
@@ -224,13 +226,11 @@ def _has_variable_input(inputs: list[dict[str, Any]]) -> bool:
 def resolve_attr_enums(doc: dict[str, Any]) -> None:
     """Inline `enum: <name>` attr references from the top-level `enums:` map.
 
-    The emitted attr spec carries the concrete `values` list so runtime
-    validation needs no catalog lookup.
+    The emitted attr spec carries the enum's `values`, each name mapped to
+    its integer, so runtime validation and the wire need no catalog lookup.
     """
     enums = doc.get("enums") or {}
-    for name, vals in enums.items():
-        if not isinstance(vals, list) or not all(isinstance(v, str) for v in vals):
-            raise ValueError(f"enums.{name}: must be a list of strings")
+    _validate_enums(enums)
     for op in doc["ops"]:
         for a in op.get("attrs") or []:
             ref = a.pop("enum", None)
@@ -251,7 +251,31 @@ def resolve_attr_enums(doc: dict[str, Any]) -> None:
                     f"op {op['name']!r} attr {a.get('key')!r}: "
                     f"unknown enum {ref!r} (defined: {sorted(enums)})"
                 )
-            a["values"] = list(enums[ref])
+            a["values"] = dict(enums[ref])
+
+
+def _validate_enums(enums: dict[str, Any]) -> None:
+    """Each enum maps value names to integers, distinct within the enum. A
+    name is an identifier, and an integer is non-negative and fits in an
+    int32. The core engine's catalog generator applies the same rule."""
+    for name, values in enums.items():
+        if not isinstance(values, dict) or not values:
+            raise ValueError(f"enums.{name}: must map each value to an integer")
+        seen: dict[int, str] = {}
+        for text, number in values.items():
+            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", text):
+                raise ValueError(f"enums.{name}: value {text!r} must be an identifier")
+            if type(number) is not int or not 0 <= number < 2**31:
+                raise ValueError(
+                    f"enums.{name}.{text}: must be a non-negative integer, "
+                    f"got {number!r}"
+                )
+            if number in seen:
+                raise ValueError(
+                    f"enums.{name}.{text}: {number} is already the integer "
+                    f"of {seen[number]!r}"
+                )
+            seen[number] = text
 
 
 def gen_ops_py(doc: dict[str, Any]) -> str:
@@ -264,16 +288,35 @@ def gen_ops_py(doc: dict[str, Any]) -> str:
         "",
         "import json",
         "from dataclasses import dataclass",
+        "from enum import IntEnum",
+        "",
+        "",
+        "class Op(IntEnum):",
+        '    """Each catalog op, valued by its ``id`` in the catalog.',
+        "",
+        "    Every engine identifies an op by this integer. ``Op(n)`` is the op",
+        "    with id ``n`` and ``.name`` is its catalog name.",
+        '    """',
+        "",
+    ]
+    for op in ops:
+        lines.append(f"    {op['name']} = {op['id']}")
+    lines += [
         "",
         "",
         "@dataclass(frozen=True)",
         "class OpMeta:",
-        '    """The name of one catalog op and the properties that are not attrs."""',
+        '    """One catalog op and its properties that are not attrs."""',
         "",
-        "    name: str",
+        "    op: Op",
         "    requires_2d: bool = False",
         "    is_cfa: bool = False",
         "    is_rgb: bool = False",
+        "",
+        "    @property",
+        "    def name(self) -> str:",
+        '        """The op\'s catalog name."""',
+        "        return self.op.name",
         "",
         "",
         "@dataclass(frozen=True)",
@@ -325,7 +368,7 @@ def gen_ops_py(doc: dict[str, Any]) -> str:
         attrs_json = json.dumps(attrs, indent=2, sort_keys=True)
         props = ", ".join(f"{key}={bool(op.get(key, False))}" for key in OP_PROPERTIES)
         lines.append(f"{name} = CatalogOp(")
-        lines.append(f"    meta=OpMeta(name={name!r}, {props}),")
+        lines.append(f"    meta=OpMeta(op=Op.{name}, {props}),")
         lines.append(f"    in_channels={_in_channels_expr(inputs)},")
         lines.append(f"    n_inputs={len(inputs)},")
         lines.append(f"    variable_input={_has_variable_input(inputs)},")
@@ -348,6 +391,7 @@ def gen_ops_py(doc: dict[str, Any]) -> str:
     # __all__ lets mufusion star-import exactly the catalog surface.
     lines.append("__all__ = [")
     lines.append("    'OPS_BY_NAME',")
+    lines.append("    'Op',")
     lines.append("    'catalog_op',")
     for name in sorted(names):
         lines.append(f"    {name!r},")
@@ -378,6 +422,26 @@ def validate_ops(ops: list[dict[str, Any]]) -> None:
             _geometry_expr({"geometry": geom})
         _validate_input_entries(op)
         _validate_op_properties(op)
+    _validate_op_ids(ops)
+
+
+def _validate_op_ids(ops: list[dict[str, Any]]) -> None:
+    """Every op has an ``id`` no other op has: a non-negative integer that
+    fits in an int32. The core engine's catalog generator applies the same
+    rule."""
+    seen: dict[int, str] = {}
+    for op in ops:
+        name = op["name"]
+        op_id = op.get("id")
+        if type(op_id) is not int or not 0 <= op_id < 2**31:
+            raise ValueError(
+                f"op {name!r}: id must be a non-negative integer, got {op_id!r}"
+            )
+        if op_id in seen:
+            raise ValueError(
+                f"op {name!r}: id {op_id} is already the id of {seen[op_id]!r}"
+            )
+        seen[op_id] = name
 
 
 def _validate_input_entries(op: dict[str, Any]) -> None:
