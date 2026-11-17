@@ -32,7 +32,12 @@ _SCALAR_OPS = frozenset({"add_scalar", "sub_scalar", "mul_scalar", "div_scalar"}
 
 
 def _engine_attrs(node: "OpNode") -> Dict[str, Any]:
-    """The attrs of ``node`` as the engine reads them."""
+    """The attrs of ``node`` as the engine reads them.
+
+    A node with no attributes stores ``None``.
+    """
+    if node.attrs is None:
+        return {}
     attrs = dict(node.attrs)
     if not node.inputs or node.inputs[0].meta.channel_axis != 0:
         return attrs

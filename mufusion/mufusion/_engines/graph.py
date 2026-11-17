@@ -210,10 +210,11 @@ class EngineOp:
         return emit(self, Array(_meta=x.meta.copy(dtype=out_meta.dtype)), **attrs)
 
     def infer_out_meta(
-        self, x: Array, attrs: Dict[str, Any], *more: Array
+        self, x: Array, attrs: Optional[Mapping[str, Any]], *more: Array
     ) -> ArrayMeta:
         """``more`` are the inputs after ``x``. Only a geometry policy of an
-        op with more than one input is passed them."""
+        op with more than one input is passed them. ``attrs`` is ``None``
+        when the op has none."""
         if self._infer_meta is not None:
             meta = self._infer_meta(x, attrs, *more)
             dtype = self._out_dtype(x, attrs)
@@ -425,6 +426,20 @@ def _out_meta_view(x: Array, attrs: Dict[str, Any]) -> ArrayMeta:
     )
 
 
+def _raise_if_empty_grows(op: str, x: Array, result: ArrayMeta) -> ArrayMeta:
+    """``result``, or raise when ``x`` is empty and ``result`` is not.
+
+    An empty array is never sent to the engine. ``pad`` and ``resize`` are
+    the ops whose geometry can replace a zero axis with a positive size.
+    """
+    if 0 in x.shape and 0 not in result.shape:
+        raise NotImplementedError(
+            f"op {op!r}: input 0 of shape {x.shape} is "
+            f"empty and the result of shape {result.shape} is not"
+        )
+    return result
+
+
 def _out_meta_pad(x: Array, attrs: Dict[str, Any]) -> ArrayMeta:
     """Geometry policy ``pad``: grow H/W, and channels or frames when those
     attrs are set.
@@ -475,15 +490,19 @@ def _out_meta_pad(x: Array, attrs: Dict[str, Any]) -> ArrayMeta:
         ndim = 2
     else:
         ndim = x.meta.ndim
-    return x.meta.with_size(
-        height=dest_h,
-        width=dest_w,
-        channels=x.meta.channels + channel_before + channel_after,
-        frames=x.meta.frames + frame_before + frame_after,
-        ndim=ndim,
-        origin=(0, 0),
-        canvas=(0, 0, dest_w, dest_h),
-        oob_valid=True,
+    return _raise_if_empty_grows(
+        "pad",
+        x,
+        x.meta.with_size(
+            height=dest_h,
+            width=dest_w,
+            channels=x.meta.channels + channel_before + channel_after,
+            frames=x.meta.frames + frame_before + frame_after,
+            ndim=ndim,
+            origin=(0, 0),
+            canvas=(0, 0, dest_w, dest_h),
+            oob_valid=True,
+        ),
     )
 
 
@@ -567,6 +586,17 @@ def _out_meta_resize(x: Array, attrs: Dict[str, Any]) -> ArrayMeta:
             f"resize: the output size {(out_rows, out_cols)} must be at least 1 "
             "on each axis"
         )
+    result = x.meta.with_size(
+        height=out_rows,
+        width=out_cols,
+        origin=(0, 0),
+        canvas=(0, 0, out_cols, out_rows),
+    )
+    _raise_if_empty_grows("resize", x, result)
+    # A zero row or column count that did not grow leaves an empty result,
+    # which is never sent to the engine, so the scale below is not needed.
+    if x.meta.height == 0 or x.meta.width == 0:
+        return result
     scale_rows = attrs.get("scale_rows")
     scale_cols = attrs.get("scale_cols")
     if (scale_rows is None) != (scale_cols is None):
@@ -583,12 +613,7 @@ def _out_meta_resize(x: Array, attrs: Dict[str, Any]) -> ArrayMeta:
                 f"on the {axis} is not supported yet; interpolation='bilinear' "
                 "or 'nearest' is"
             )
-    return x.meta.with_size(
-        height=out_rows,
-        width=out_cols,
-        origin=(0, 0),
-        canvas=(0, 0, out_cols, out_rows),
-    )
+    return result
 
 
 # TIFF orientation code → (swap H and W, flip x, flip y) of the map from
@@ -686,11 +711,13 @@ def _out_meta_transpose(x: Array, attrs: Dict[str, Any]) -> ArrayMeta:
         origin_row, origin_col = meta.origin
         cx, cy, cw, ch = canvas
         canvas = (cy - origin_row + origin_col, cx - origin_col + origin_row, ch, cw)
-    return meta.copy(
+    result = meta.copy(
         shape=tuple(meta.shape[axis] for axis in axes),
         channel_axis=axes.index(meta.channel_axis),
         canvas=canvas,
     )
+    check_engine_layout(result)
+    return result
 
 
 def _out_meta_reshape(x: Array, attrs: Dict[str, Any]) -> ArrayMeta:
@@ -775,11 +802,14 @@ def _out_meta_convert_colormodel(x: Array, attrs: Dict[str, Any]) -> ArrayMeta:
 
 
 class OpNode(NamedTuple):
-    """A catalog engine op applied to ``inputs``."""
+    """A catalog engine op applied to ``inputs``.
+
+    ``attrs`` is ``None`` when the op has none.
+    """
 
     op: str
     inputs: Tuple[Array, ...]
-    attrs: Mapping[str, Any]
+    attrs: Optional[Mapping[str, Any]]
     out_meta: ArrayMeta
 
 
@@ -926,13 +956,76 @@ def _check_input_count(engine_op: EngineOp, count: int) -> None:
         )
 
 
+def _engine_reads(meta: ArrayMeta) -> bool:
+    """True when the engine reads an array of ``meta`` from its shape alone.
+
+    A rank below 3 has no channel axis. A 3-axis array is channels-last or
+    channels-first. A 4-axis stack is ``(N, H, W, C)``. An empty array is
+    not decided here: ``check_engine_layout`` allows one of any layout.
+    """
+    ndim = len(meta.shape)
+    if ndim < 3:
+        return True
+    axis = meta.channel_axis
+    if ndim == 3:
+        return axis != 1
+    return axis == 3
+
+
+def _same_shape_result(
+    engine_op: EngineOp, x: Array, inputs: Tuple[Array, ...], attrs: Mapping[str, Any]
+) -> bool:
+    """True when this op's result meta is ``x.meta``.
+
+    A broadcast op with no attrs writes that meta when every input has
+    ``x``'s shape and dtype, the op's result dtype is that dtype, and the
+    engine reads every input.
+    """
+    if (
+        attrs
+        or engine_op._attr_specs
+        or engine_op._infer_meta is not _out_meta_broadcast
+    ):
+        return False
+    shape = x.shape
+    dtype = x.dtype
+    for inp in inputs:
+        if inp.shape != shape or inp.dtype is not dtype or not _engine_reads(inp.meta):
+            return False
+    if engine_op._out_dtype is _out_dtype_same:
+        return True
+    return engine_op._out_dtype(x, None) is dtype
+
+
+def _checks_its_inputs(engine_op: EngineOp) -> bool:
+    """True when the op restricts an input beyond the layout the engine reads.
+
+    An ``rgb_`` or ``cfa_`` op, an op that requires a 2D input, or an op
+    with a fixed channel count. ``add`` has none of these.
+    """
+    meta = engine_op.meta
+    if meta.requires_2d or meta.is_rgb or meta.is_cfa:
+        return True
+    return any(count is not None for count in engine_op._in_channels)
+
+
 def emit(engine_op: EngineOp, x: Array, /, *more: Array, **attrs: Any) -> Array:
-    """Validate inputs and attrs, ask the op for output meta, and build a lazy node.
+    """Ask the op for its result meta and build a lazy node.
 
     ``x`` is input 0 and ``more`` are the inputs after it. An op with no
-    inputs takes only ``x``, as the meta of its output. When the op's last
-    input is variable, input ``i`` past the catalog entries is checked
-    against the last entry.
+    inputs takes only ``x``, as the meta of its output.
+
+    A source input is checked against the layout the engine reads. A node
+    whose shape is already that layout keeps the check from when it was
+    built. A node with its channels on axis 1 is checked here.
+
+    An ``rgb_`` or ``cfa_`` op, an op that requires a 2D input, and an op
+    with a fixed channel count check those too. A result with a zero axis
+    is an empty array, with no node. An op with no attributes stores
+    ``None``.
+
+    A broadcast op whose inputs share ``x``'s shape and dtype, and whose
+    result dtype is that dtype, keeps ``x.meta``. The new object is the node.
     """
     name = engine_op.meta.name
     if engine_op._n_inputs == 0:
@@ -944,28 +1037,28 @@ def emit(engine_op: EngineOp, x: Array, /, *more: Array, **attrs: Any) -> Array:
     else:
         inputs = (x, *more)
         _check_input_count(engine_op, len(inputs))
-    for index, inp in enumerate(inputs):
-        entry = min(index, len(engine_op._in_channels) - 1)
-        _check_input(engine_op.meta, engine_op._in_channels[entry], inp, index)
+        if _same_shape_result(engine_op, x, inputs, attrs):
+            if 0 in x.shape:
+                return _empty_array(x.meta)
+            return Array(_meta=x.meta, _node=OpNode(name, inputs, None, x.meta))
+        if _checks_its_inputs(engine_op):
+            for index, inp in enumerate(inputs):
+                _check_input(engine_op.meta, engine_op._in_channels[index], inp, index)
+        else:
+            for inp in inputs:
+                if inp._node is None or not _engine_reads(inp.meta):
+                    check_engine_layout(inp.meta)
     if attrs or engine_op._attr_specs:
-        coerced = MappingProxyType(_validate_attrs(name, engine_op._attr_specs, attrs))
+        coerced: Optional[Mapping[str, Any]] = MappingProxyType(
+            _validate_attrs(name, engine_op._attr_specs, attrs)
+        )
     else:
-        coerced = _NO_ATTRS
+        coerced = None
     out_meta = engine_op.infer_out_meta(x, coerced, *more)
-    check_engine_layout(out_meta)
     if 0 in out_meta.shape:
         return _empty_array(out_meta)
-    empty = [index for index, inp in enumerate(inputs) if 0 in inp.shape]
-    if empty:
-        raise NotImplementedError(
-            f"op {name!r}: input {empty[0]} of shape {inputs[empty[0]].shape} is "
-            f"empty and the result of shape {out_meta.shape} is not"
-        )
     return Array(_meta=out_meta, _node=OpNode(name, inputs, coerced, out_meta))
 
-
-# The attrs of every node of an op that has none.
-_NO_ATTRS: Mapping[str, Any] = MappingProxyType({})
 
 # ``engines.ops`` imports this module, so ``op`` imports it on its first call.
 _ops_by_name: Optional[Mapping[str, EngineOp]] = None
@@ -1152,6 +1245,21 @@ def realize(
     if out is not None:
         root, bound = _prepare_output(root, out)
 
+    # One op on sources, written straight into ``out``. The reshape walk
+    # and the result store are for every other graph.
+    node = root._node
+    if (
+        out is not None
+        and bound is out
+        and node is not None
+        and node.op != "reshape"
+        and _sources_only(node)
+    ):
+        _run_op_arrays([root], _source_values(node), root, output=out)
+        if force_recompute:
+            requested._data = None
+        return out
+
     source = root
     while source._node is not None and source._node.op == "reshape":
         if source._data is not None and not force_recompute:
@@ -1229,9 +1337,15 @@ def _engine_can_write(meta: ArrayMeta, out: np.ndarray) -> bool:
 
     ``out`` has to have ``meta``'s buffer shape and dtype. A 1D result's
     buffer is ``(1, N)``, so an ``(N,)`` ``out`` is copied into instead.
+    NumPy records a packed, element-aligned array on its flags, and that
+    array is this buffer. A layout the flags do not settle, such as a
+    padded row, is asked of ``is_bindable``.
     """
     if out.dtype != meta.dtype or tuple(out.shape) != meta.buffer_shape:
         return False
+    flags = out.flags
+    if flags.c_contiguous and flags.aligned:
+        return True
     return is_bindable(out, meta.channel_axis)
 
 

@@ -65,6 +65,37 @@ def test_a_contiguous_chw_out_is_the_buffer_the_engine_writes(dtype, monkeypatch
     _assert_engine_writes(image, out, _scaled(src), monkeypatch)
 
 
+def test_a_one_op_realize_into_out_returns_that_buffer(monkeypatch):
+    """The reshape walk and the result store are not on this path."""
+
+    def reject(*_args, **_kwargs):
+        raise AssertionError("one-op realize stored a result")
+
+    monkeypatch.setattr("mufusion._engines.graph._store_result", reject)
+    src = np.arange(4 * 5, dtype=np.float32).reshape(4, 5)
+    out = np.empty(src.shape, np.float32)
+    image = _scaled(Array(src))
+    got = image.realize(out=out)
+    assert got is out
+    assert image._data is None
+    assert out.flags.writeable
+    np.testing.assert_array_equal(out, _scaled(src))
+
+
+def test_a_contiguous_out_is_not_checked_for_its_layout(monkeypatch):
+    """A packed, aligned ``out`` is the buffer NumPy's flags already describe."""
+    src = np.arange(4 * 5, dtype=np.float32).reshape(4, 5)
+    out = np.empty(src.shape, np.float32)
+
+    def reject(*_args, **_kwargs):
+        raise AssertionError("realize checked the layout of a contiguous out")
+
+    monkeypatch.setattr("mufusion._engines.graph.is_bindable", reject)
+    got = _scaled(Array(src)).realize(out=out)
+    assert got is out
+    np.testing.assert_array_equal(out, _scaled(src))
+
+
 def test_a_padded_out_is_the_buffer_the_engine_writes(monkeypatch):
     """A row-padded ``(H, W, C)`` view is the engine's output, and the pad stays."""
     height, width, channels, pad = 5, 7, 3, 2

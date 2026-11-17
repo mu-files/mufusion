@@ -226,4 +226,76 @@ def test_integer_division_reads_the_integers_and_writes_float32(dtype):
     got = first / second
     assert got._node.op == "divide"
     assert got.dtype == np.float32
+    assert got.meta is not first.meta
     assert [inp.dtype for inp in got._node.inputs] == [np.dtype(dtype)] * 2
+
+
+def test_a_same_shape_sum_keeps_the_input_meta(monkeypatch):
+    """The result meta is the first input's, and its layout is not checked again."""
+
+    def reject(meta):
+        raise AssertionError(f"layout rechecked for shape {meta.shape}")
+
+    monkeypatch.setattr("mufusion._engines.graph.check_engine_layout", reject)
+    cases = [
+        (np.zeros((8, 8), np.float32), None),
+        (np.zeros((3, 4, 5), np.float32), 0),
+        (np.zeros((4, 5, 3), np.float32), -1),
+        (np.zeros((2, 4, 5, 3), np.float32), 3),
+    ]
+    for pixels, axis in cases:
+        kwargs = {} if axis is None else {"channel_axis": axis}
+        x = mu.Array(pixels, **kwargs)
+        y = mu.Array(pixels + np.float32(1), **kwargs)
+        got = x + y
+        assert got.meta is x.meta
+        assert got._node.out_meta is x.meta
+        assert got._node.op == "add"
+
+
+def test_a_same_shape_sum_does_not_apply_an_input_rule(monkeypatch):
+    """``add`` has no channel count and is not an rgb or cfa op."""
+
+    def reject(*_args, **_kwargs):
+        raise AssertionError("add checked an input rule")
+
+    monkeypatch.setattr("mufusion._engines.graph._check_input", reject)
+    x = mu.Array(np.zeros((8, 8), np.float32))
+    y = mu.Array(np.ones((8, 8), np.float32))
+    got = x + y
+    assert got.meta is x.meta
+    assert got._node.attrs is None
+
+
+def test_a_transpose_onto_axis_1_raises_from_its_result_meta(monkeypatch):
+    """The geometry computes the channel axis, and rejects axis 1 there."""
+
+    def reject(*_args, **_kwargs):
+        raise AssertionError("transpose checked an input rule")
+
+    monkeypatch.setattr("mufusion._engines.graph._check_input", reject)
+    src = np.zeros((4, 5, 3), np.float32)
+    with pytest.raises(NotImplementedError, match="channel_axis 1"):
+        mu.transpose(mu.Array(src), (0, 2, 1))
+
+
+def test_a_same_shape_sum_with_channels_on_axis_1_raises():
+    pixels = np.ascontiguousarray(np.moveaxis(np.zeros((4, 5, 3), np.float32), -1, 1))
+    x = mu.Array(pixels, channel_axis=1)
+    y = mu.Array(pixels, channel_axis=1)
+    with pytest.raises(NotImplementedError, match="channel_axis 1"):
+        x + y
+
+
+def test_a_same_shape_logical_and_of_bools_keeps_the_input_meta():
+    x = mu.Array(np.ones((4, 4), np.bool_))
+    y = mu.Array(np.ones((4, 4), np.bool_))
+    assert mu.logical_and(x, y).meta is x.meta
+
+
+def test_a_same_shape_logical_and_of_floats_writes_bool():
+    x = mu.Array(np.ones((4, 4), np.float32))
+    y = mu.Array(np.ones((4, 4), np.float32))
+    got = mu.logical_and(x, y)
+    assert got.dtype == np.dtype(np.bool_)
+    assert got.meta is not x.meta

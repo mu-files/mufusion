@@ -188,6 +188,8 @@ def test_an_op_from_an_empty_input_to_a_full_result_raises():
     empty = mu.Array(np.zeros((0, 3), np.float32))
     with pytest.raises(NotImplementedError, match="is empty and the result"):
         mu.op("pad", empty, top=1, bottom=1, left=0, right=0)
+    with pytest.raises(NotImplementedError, match="is empty and the result"):
+        mu.resize(empty, (4, 3))
 
 
 def test_the_core_engine_rejects_an_empty_array():

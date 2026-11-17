@@ -13,7 +13,7 @@ def _ops(array: Array) -> list[tuple[str, dict]]:
     found = []
     current = array
     while current._node is not None:
-        found.append((current._node.op, dict(current._node.attrs)))
+        found.append((current._node.op, dict(current._node.attrs or {})))
         current = current._node.inputs[0]
     return found
 
