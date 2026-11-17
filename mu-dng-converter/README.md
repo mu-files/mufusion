@@ -1,11 +1,16 @@
 # mu DNG Converter
 
 [![License](https://img.shields.io/badge/License-BSD--3--Clause-blue.svg)](LICENSE)
-[![Releases](https://img.shields.io/github/v/release/mu-files/mufusion?label=Download)](https://github.com/mu-files/mufusion/releases/latest)
 
 A cross-platform desktop application for batch image conversion built on [muraw](../muraw/README.md).
 
-[Download latest release](https://github.com/mu-files/mufusion/releases/latest)
+| Platform | Version | Download |
+| :--- | :--- | :--- |
+| macOS (Apple silicon) | 0.1.20261116.1011 | [mu-dng-converter-macos.zip](https://github.com/mu-files/mufusion/releases/download/app-v0.1.20261116.1011/mu-dng-converter-macos.zip) |
+| Windows | 0.1.20260714.1312 | [mu-dng-converter-windows-setup.exe](https://github.com/mu-files/mufusion/releases/download/app-v0.1.20260714.1312/mu-dng-converter-windows-setup.exe) |
+| Linux | 0.1.20260714.1312 | [mu-dng-converter-linux.tar.gz](https://github.com/mu-files/mufusion/releases/download/app-v0.1.20260714.1312/mu-dng-converter-linux.tar.gz) |
+
+Each platform is released when it has been tested, so the versions can differ. All releases are on the [Releases](https://github.com/mu-files/mufusion/releases) page.
 
 ## Create DNG
 
@@ -102,7 +107,7 @@ input                   Input FITS file or folder (.fit / .fits)
 
 ### Desktop (macOS, Windows, Linux)
 
-Download a pre-built binary from the [Releases](https://github.com/mu-files/mufusion/releases) page. No Python installation required.
+Download the pre-built app for your platform from the [table at the top](#mu-dng-converter). No Python installation required.
 
 > **macOS note:** The app is signed and notarized. On first launch, macOS will show a security prompt; click **Open** to proceed. Subsequent launches open normally.
 

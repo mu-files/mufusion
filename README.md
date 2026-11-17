@@ -91,10 +91,10 @@ change the codec and/or rewrite metadata without a full develop.
 
 ## Getting started
 
-**Desktop app (macOS, Windows, Linux):** Download a pre-built binary from
-the [mu-dng-converter releases page](https://github.com/mu-files/mufusion/releases/latest).
-No Python install required. See
+**Desktop app (macOS, Windows, Linux):** Download the pre-built app for
+your platform from the table in
 [mu-dng-converter/README.md](mu-dng-converter/README.md).
+No Python install required.
 
 **Python library:** See [muraw/README.md](muraw/README.md) for install,
 API, and CLI.
