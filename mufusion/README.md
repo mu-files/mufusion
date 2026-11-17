@@ -1,3 +1,7 @@
+<p align="center" style="background-color: white; padding: 20px 0; margin: 0 0 30px 0;">
+  <img src="https://raw.githubusercontent.com/mu-files/mufusion/main/mufusion/assets/muIcon_mufusion_full.png" alt="mufusion logo" width="400">
+</p>
+
 # mufusion
 
 [![License](https://img.shields.io/badge/License-BSD--3--Clause-blue.svg)](LICENSE)
@@ -22,8 +26,8 @@ out = y.realize()  # a NumPy array
 - `mu.Array` is a handle, not a NumPy array. `.realize()` and
   `np.asarray(x)` return NumPy arrays, so NumPy and OpenCV stay one call
   away.
-- uint8, uint16, float16 and float32. Integer arithmetic saturates where
-  NumPy wraps.
+- Supports uint8, uint16, float16, and float32 operations. uint8 and
+  uint16 arithmetic saturates where NumPy wraps.
 - The only dependency is NumPy. The native engine ships in the wheel.
 
 ## Installation

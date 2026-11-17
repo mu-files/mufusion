@@ -1,12 +1,8 @@
-<p align="center" style="background-color: white; padding: 20px 0; margin: 0 0 30px 0;">
-  <img src="https://raw.githubusercontent.com/mu-files/mufusion/main/mufusion/assets/muIcon_mufusion_full.png" alt="muraw logo" width="400">
-</p>
-
 # muraw
 
 [![License](https://img.shields.io/badge/License-BSD--3--Clause-blue.svg)](LICENSE)
 
-Python library for reading, writing, and rendering Adobe DNG (Digital Negative) raw image files. Provides both a comprehensive Python API and command-line tools for DNG manipulation, rendering, metadata handling, and multi-threaded batch processing. Performance-critical operations are implemented in C/C++ extensions, but this initial (May 1, 2026) release prioritizes rendering correctness over speed optimization.
+Python library for reading, writing, and rendering Adobe DNG (Digital Negative) raw image files. Provides both a comprehensive Python API and command-line tools for DNG manipulation, rendering, metadata handling, and multi-threaded batch processing. Its image processing is built on [mufusion](https://github.com/mu-files/mufusion/tree/main/mufusion), whose native engine runs the rendering pipeline as fused, high-performance image operations, so muraw itself is pure Python.
 
 ## Key Features
 
