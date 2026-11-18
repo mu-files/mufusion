@@ -5,10 +5,10 @@ alwaysApply: true
 
 # NumPy parity
 
-A call that NumPy accepts gives NumPy's result in `mu`, or it raises
-`NotImplementedError`. A call that NumPy rejects raises the same
-exception type in `mu`. Never a silently different result, and never a
-different exception.
+A call that NumPy accepts gives NumPy's result in `mu` (the same dtype,
+shape and values), or it raises `NotImplementedError`. A call that
+NumPy rejects raises the same exception type in `mu`. Never a silently
+different result, and never a different exception.
 
 - A limit of `mu` (no empty arrays, at most 4 axes, a key form not built
   yet) is `NotImplementedError`, even where a `ValueError` or
@@ -24,6 +24,11 @@ different exception.
 
 Deliberate differences, documented where the user reads about the op:
 
+- mu holds no float64. Where NumPy's result is float64, as for
+  `uint8 + 2.5` or `uint8 / 2`, mu's is float32. Every other result
+  dtype is NumPy's, including NEP 50's rules for scalars: a Python int
+  or float is weak, and a NumPy scalar promotes like an array of its
+  dtype (`uint8 * np.float16(2)` is float16).
 - Integer arithmetic (`+`, `-`, `*`, scalar or array, and `matmul`)
   saturates to the dtype's range, and rounds a fractional result to
   nearest, where NumPy wraps. Wrapping is not useful on images; a flag
@@ -45,6 +50,10 @@ raise NotImplementedError(
 )
 ```
 
-Where the rules interact (indexing, reshape, broadcasting, joins), check
-the invariant with generated inputs against NumPy, as
-`mufusion/tests/test_index_against_numpy.py` does for indexing.
+Where the rules interact (indexing, reshape, broadcasting, joins, and the
+dtype of an op between an array and another operand), check the
+invariant with generated inputs against NumPy, as
+`mufusion/tests/test_index_against_numpy.py` does for indexing. For
+dtypes, generate every array dtype against every kind of operand: a
+Python bool, int and float, a NumPy scalar of each dtype, a 0-d array, a
+list, and an `mu.Array`.
