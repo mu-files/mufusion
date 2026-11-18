@@ -848,8 +848,13 @@ def matmul(x1: ArrayLike | Sequence[Any], x2: ArrayLike | Sequence[Any]) -> "Arr
     ``B @ v`` works for a 1D ``v``. Other uses raise
     ``NotImplementedError``; ``np.matmul(x.realize(), B)`` runs them.
 
-    An integer matrix keeps an integer array's dtype and the result
-    saturates; a float matrix makes an integer array float32.
+    The result has NumPy's dtype for the array and the matrix, with
+    float32 where NumPy's is float64, as for a list of Python floats. A
+    result mu does not store, such as int64 from a list of Python ints,
+    raises ``NotImplementedError``. The sum is computed in float32. An
+    integer result rounds to nearest, half away from zero, and
+    saturates, where NumPy wraps. A bool array raises
+    ``NotImplementedError``.
     """
     if _matmul_array_is_second(x1, x2):
         return _matmul_matrix_first(_matmul_constant(x1, 0), x2)
@@ -913,9 +918,7 @@ def _matmul_array_first(array: "Array", matrix: np.ndarray) -> "Array":
             "use np.dot(x.realize(), matrix)"
         )
     columns = matrix.shape[1] if matrix.ndim == 2 else 1
-    dtype = array.dtype
-    if _is_integer(dtype) and matrix.dtype.kind == "f":
-        dtype = np.dtype(np.float32)
+    dtype = _matmul_result_dtype(array.dtype, matrix.dtype)
     out_shape = array.shape[:-1] + ((columns,) if matrix.ndim == 2 else ())
     # A stack whose channels are summed away is (N, H, W): mono frames.
     out_channel_axis = 0 if len(out_shape) == 3 and meta.ndim == 4 else None
@@ -948,6 +951,28 @@ def _matmul_array_first(array: "Array", matrix: np.ndarray) -> "Array":
         columns=columns,
     )
     return _reshape_layout(out, out_shape, out_channel_axis)
+
+
+def _matmul_result_dtype(array_dtype: np.dtype, matrix_dtype: np.dtype) -> np.dtype:
+    """The dtype mu stores for an array of ``array_dtype`` times a matrix
+    of ``matrix_dtype``: NumPy's, with float32 for float64."""
+    if _is_bool(array_dtype):
+        raise NotImplementedError(
+            "matmul of a bool array is not supported; "
+            "convert it with x.astype(np.uint8) or x.astype(np.float32)"
+        )
+    dtype = np.result_type(array_dtype, matrix_dtype)
+    if dtype == np.float64:
+        return np.dtype(np.float32)
+    try:
+        return supported_dtype(dtype)
+    except ValueError:
+        raise NotImplementedError(
+            f"matmul of a {array_dtype.name} array and a {matrix_dtype.name} matrix is "
+            f"{dtype.name} in NumPy, which mufusion does not store; give the matrix "
+            f"the array's dtype, such as np.asarray(matrix, dtype=np.{array_dtype.name}), "
+            "or a float32 dtype"
+        ) from None
 
 
 def _matmul_matrix_first(matrix: np.ndarray, array: "Array") -> "Array":

@@ -46,12 +46,66 @@ def test_float_image_matches_numpy(dtype: str, shape: tuple[int, int]) -> None:
 @pytest.mark.parametrize("dtype", ["uint8", "uint16"])
 def test_integer_matrix_keeps_the_dtype_and_saturates(dtype: str) -> None:
     image = _image(dtype, 4)
-    matrix = np.array([[1, 0, 0], [0, 2, 0], [0, 0, 1], [1, -1, 0]])
+    matrix = np.array([[1, 0, 0], [0, 2, 0], [0, 0, 1], [1, 1, 0]], dtype=dtype)
     want = image.astype(np.float32) @ matrix.astype(np.float32)
-    want = np.clip(np.round(want), 0, np.iinfo(dtype).max).astype(dtype)
+    want = np.clip(want, 0, np.iinfo(dtype).max).astype(dtype)
     got = mu.Array(image) @ matrix
     assert got.dtype == np.dtype(dtype)
     np.testing.assert_array_equal(np.asarray(got), want)
+
+
+_DTYPES = ["bool", "uint8", "uint16", "float16", "float32"]
+
+
+def _times(lib, image, matrix):
+    """``image @ matrix`` through ``lib.matmul``."""
+    return lib.matmul(image, matrix)
+
+
+def _small_values(dtype: str, shape: tuple[int, ...]) -> np.ndarray:
+    """Values of ``dtype`` whose 3-channel sums fit every result dtype."""
+    rng = np.random.default_rng(len(shape))
+    if dtype == "bool":
+        return rng.integers(0, 2, shape).astype(bool)
+    if dtype in ("uint8", "uint16"):
+        return rng.integers(0, 8, shape).astype(dtype)
+    return rng.uniform(0.0, 4.0, shape).astype(dtype)
+
+
+@pytest.mark.parametrize("matrix_dtype", _DTYPES)
+@pytest.mark.parametrize("image_dtype", _DTYPES[1:])
+def test_the_result_dtype_is_numpys(image_dtype: str, matrix_dtype: str) -> None:
+    image = _small_values(image_dtype, (5, 9, 3))
+    matrix = _small_values(matrix_dtype, (3, 2))
+    got = _times(mu, mu.Array(image), matrix)
+    want = _times(np, image, matrix)
+    _check_close(got, want)
+
+
+@pytest.mark.parametrize("image_dtype", _DTYPES[1:])
+def test_a_float64_matrix_gives_float32(image_dtype: str) -> None:
+    image = _small_values(image_dtype, (5, 9, 3))
+    weights = [0.25, 0.5, 0.125]
+    got = _times(mu, mu.Array(image), weights)
+    want = _times(np, image, weights)
+    assert want.dtype == np.float64
+    _check_close(got, want.astype(np.float32))
+
+
+@pytest.mark.parametrize(
+    "matrix", [[[1, 0], [0, 1], [1, 1]], np.eye(3, 2, dtype=np.int32)]
+)
+def test_a_result_mu_does_not_store_is_not_implemented(matrix) -> None:
+    image = _small_values("uint8", (5, 9, 3))
+    assert _times(np, image, matrix).dtype.kind == "i"
+    with pytest.raises(NotImplementedError, match="does not store"):
+        _times(mu, mu.Array(image), matrix)
+
+
+def test_a_bool_image_is_not_implemented() -> None:
+    image = _small_values("bool", (5, 9, 3))
+    with pytest.raises(NotImplementedError, match="bool array"):
+        _times(mu, mu.Array(image), _matrix(3, 2))
 
 
 @pytest.mark.parametrize("dtype", ["uint8", "uint16"])
