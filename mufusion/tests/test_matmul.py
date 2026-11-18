@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 import mufusion as mu
+from mufusion._engines.ops import Op
 
 
 def _image(dtype: str, channels: int, shape: tuple[int, ...] = (5, 9)) -> np.ndarray:
@@ -80,6 +81,18 @@ def test_the_result_dtype_is_numpys(image_dtype: str, matrix_dtype: str) -> None
     got = _times(mu, mu.Array(image), matrix)
     want = _times(np, image, matrix)
     _check_close(got, want)
+
+
+@pytest.mark.parametrize("matrix_dtype", _DTYPES)
+@pytest.mark.parametrize("image_dtype", _DTYPES[1:])
+def test_the_matmul_reads_the_image_as_it_is(
+    image_dtype: str, matrix_dtype: str
+) -> None:
+    image = mu.Array(_small_values(image_dtype, (5, 9, 3)))
+    got = _times(mu, image, _small_values(matrix_dtype, (3, 2)))
+    assert got._node.op is Op.matmul
+    (pixels,) = got._node.inputs
+    assert pixels.dtype == image.dtype
 
 
 @pytest.mark.parametrize("image_dtype", _DTYPES[1:])

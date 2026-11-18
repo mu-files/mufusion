@@ -944,11 +944,15 @@ def _matmul_array_first(array: "Array", matrix: np.ndarray) -> "Array":
     else:
         pixels_shape = (1, 1, input_channels)
     pixels = _reshape_layout(array, pixels_shape)
+    attrs: dict[str, Any] = {}
+    if dtype != array.dtype:
+        attrs["dtype"] = dtype.name
     out = op(
         "matmul",
-        pixels.astype(dtype),
+        pixels,
         matrix=[float(value) for value in matrix.reshape(-1)],
         columns=columns,
+        **attrs,
     )
     return _reshape_layout(out, out_shape, out_channel_axis)
 

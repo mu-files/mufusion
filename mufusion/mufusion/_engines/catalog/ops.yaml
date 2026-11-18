@@ -1432,8 +1432,12 @@ ops:
 
   # NumPy's x @ matrix on each pixel's channels. matrix has one row per
   # input channel and `columns` values per row, row-major. The output has
-  # `columns` channels. Up to 32 input and 32 output channels. Computed in
-  # float32; integer results round to nearest and saturate.
+  # `columns` channels. Up to 32 input and 32 output channels. The result
+  # has the input's dtype, or dtype when it is set, such as float32 for a
+  # uint8 input and a float matrix, the dtype NumPy gives that pair.
+  # Computed in float32 and stored in the result's dtype: an integer
+  # result rounds to nearest, half away from zero, and saturates, and a
+  # float16 result is the float32 sum rounded to float16.
   - name: matmul
     id: 63
     inputs:
@@ -1441,6 +1445,9 @@ ops:
     outputs:
       - channels:
           from_attr: columns
+        dtype:
+          from_attr: dtype
+          default: same
     attrs:
       - key: matrix
         type: f32_array
@@ -1448,6 +1455,10 @@ ops:
       - key: columns
         type: i32
         count: 1
+      - key: dtype
+        type: string
+        count: 1
+        optional: true
 
   # Convert between the color models named by src_model and dst_model.
   # RGB to GRAY drops the channel axis:

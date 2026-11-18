@@ -1529,10 +1529,16 @@ matmul = CatalogOp(
     "count": 1,
     "key": "columns",
     "type": "i32"
+  },
+  {
+    "count": 1,
+    "key": "dtype",
+    "optional": true,
+    "type": "string"
   }
 ]""")
     ),
-    dtype="same",
+    dtype="attr:dtype|same",
     channels="attr:columns",
     geometry=None,
 )
