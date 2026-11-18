@@ -130,6 +130,40 @@ def test_a_wider_integer_constant_matches_numpy(name):
     np.testing.assert_array_equal(got.realize(), want)
 
 
+def _full_range(shape, dtype):
+    """Samples spread over the whole range of the integer ``dtype``."""
+    count = int(np.prod(shape))
+    top = np.iinfo(dtype).max + 1
+    return ((np.arange(count) * 7919) % top).reshape(shape).astype(dtype)
+
+
+_CHANNEL_VALUES = {np.uint8: (0, 3, 200, 255), np.uint16: (0, 3, 40000, 65535)}
+
+
+# A row of 300 pixels runs more than one block of each integer loop and
+# of each loaded block, and ends with samples the loops leave to the rest.
+@pytest.mark.parametrize("reverse", (False, True))
+@pytest.mark.parametrize("operand", ("pixel", "values"))
+@pytest.mark.parametrize("operand_dtype", (np.uint8, np.uint16))
+@pytest.mark.parametrize("dtype", (np.uint8, np.uint16))
+@pytest.mark.parametrize("channels", (2, 3, 4))
+@pytest.mark.parametrize("name", ("add", "subtract", "multiply", "minimum", "maximum"))
+def test_an_integer_value_per_channel_matches_numpy(
+    name, channels, dtype, operand_dtype, operand, reverse
+):
+    array = _full_range((3, 300, channels), dtype)
+    values = np.array(_CHANNEL_VALUES[operand_dtype][:channels], operand_dtype)
+    if operand == "pixel":
+        values = values.reshape(1, 1, channels)
+        mu_values = mu.Array(values)
+    else:
+        mu_values = values
+    got = _apply_scalar(mu, name, mu.Array(array), mu_values, reverse)
+    want = _expected_scalar(name, array, values, reverse)
+    assert got.dtype == want.dtype
+    np.testing.assert_array_equal(got.realize(), want)
+
+
 _MU_DTYPES = {np.dtype(dtype) for dtype in _DTYPES}
 # Every kind of operand beside an array: Python numbers, a NumPy scalar of
 # each dtype, zero-dimensional arrays, lists, ndarrays, and an mu.Array.
