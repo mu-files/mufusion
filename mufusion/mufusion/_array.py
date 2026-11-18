@@ -15,7 +15,7 @@ import numpy as np
 from numpy.lib.array_utils import normalize_axis_index, normalize_axis_tuple
 from numpy.typing import DTypeLike
 
-from ._engines.build import OpNode, op
+from ._engines.build import OpNode, op, out_dtype
 from ._engines.ops import Op, catalog_op
 
 # The dtypes an array can hold.
@@ -339,31 +339,50 @@ def spatial_reading(meta: ArrayMeta) -> Tuple[bool, Tuple[int, int, int]]:
 
 
 def _arithmetic_function(
-    apply: Callable[[Any, Any], "Array"], x1: ArithmeticOperand, x2: ArithmeticOperand
+    scalar_name: str,
+    array_name: str,
+    x1: ArithmeticOperand,
+    x2: ArithmeticOperand,
+    dtype: DTypeLike | None,
 ) -> "Array":
-    """``apply(x1, x2)`` with at least one Array: ``x1`` is ingested when
-    neither is."""
-    if not isinstance(x1, Array) and not isinstance(x2, Array):
-        x1 = Array(np.asarray(x1))
-    return apply(x1, x2)
+    """``array_name`` of ``x1`` and ``x2``, through ``Array._scalar_op``
+    with the scalar op ``scalar_name``. ``x1`` is ingested when neither
+    is an Array. A constant first is the scalar op's ``reverse`` when the
+    op has one; the other ops are commutative."""
+    if isinstance(x1, Array):
+        return x1._scalar_op(scalar_name, array_name, x2, dtype=dtype)
+    if isinstance(x2, Array):
+        reverse = any(
+            item["key"] == "reverse" for item in catalog_op(scalar_name).attr_specs
+        )
+        return x2._scalar_op(scalar_name, array_name, x1, reverse=reverse, dtype=dtype)
+    return Array(np.asarray(x1))._scalar_op(scalar_name, array_name, x2, dtype=dtype)
 
 
-def add(x1: ArithmeticOperand, x2: ArithmeticOperand) -> "Array":
+def add(
+    x1: ArithmeticOperand, x2: ArithmeticOperand, *, dtype: DTypeLike | None = None
+) -> "Array":
     """NumPy's ``add``: ``x1 + x2``, broadcast. Integer results saturate,
-    where NumPy's wrap."""
-    return _arithmetic_function(operator.add, x1, x2)
+    where NumPy's wrap. ``dtype`` is the result dtype, as in NumPy."""
+    return _arithmetic_function("add_scalar", "add", x1, x2, dtype)
 
 
-def subtract(x1: ArithmeticOperand, x2: ArithmeticOperand) -> "Array":
+def subtract(
+    x1: ArithmeticOperand, x2: ArithmeticOperand, *, dtype: DTypeLike | None = None
+) -> "Array":
     """NumPy's ``subtract``: ``x1 - x2``, broadcast. Integer results
-    saturate, where NumPy's wrap."""
-    return _arithmetic_function(operator.sub, x1, x2)
+    saturate, where NumPy's wrap. ``dtype`` is the result dtype, as in
+    NumPy."""
+    return _arithmetic_function("sub_scalar", "subtract", x1, x2, dtype)
 
 
-def multiply(x1: ArithmeticOperand, x2: ArithmeticOperand) -> "Array":
+def multiply(
+    x1: ArithmeticOperand, x2: ArithmeticOperand, *, dtype: DTypeLike | None = None
+) -> "Array":
     """NumPy's ``multiply``: ``x1 * x2``, broadcast. Integer results
-    saturate, where NumPy's wrap."""
-    return _arithmetic_function(operator.mul, x1, x2)
+    saturate, where NumPy's wrap. ``dtype`` is the result dtype, as in
+    NumPy."""
+    return _arithmetic_function("mul_scalar", "multiply", x1, x2, dtype)
 
 
 def logical_and(x1: ArrayLike, x2: ArrayLike) -> "Array":
@@ -451,17 +470,23 @@ def square(x: ArrayLike) -> "Array":
     return multiply(x, x)
 
 
-def divide(x1: ArithmeticOperand, x2: ArithmeticOperand) -> "Array":
-    """NumPy's ``divide``: ``x1 / x2``, broadcast. Integer inputs give float32."""
-    return _arithmetic_function(operator.truediv, x1, x2)
+def divide(
+    x1: ArithmeticOperand, x2: ArithmeticOperand, *, dtype: DTypeLike | None = None
+) -> "Array":
+    """NumPy's ``divide``: ``x1 / x2``, broadcast. Integer inputs give
+    float32. ``dtype`` is the result dtype, as in NumPy."""
+    return _arithmetic_function("div_scalar", "divide", x1, x2, dtype)
 
 
-def floor_divide(x1: ArithmeticOperand, x2: ArithmeticOperand) -> "Array":
+def floor_divide(
+    x1: ArithmeticOperand, x2: ArithmeticOperand, *, dtype: DTypeLike | None = None
+) -> "Array":
     """NumPy's ``floor_divide``: ``x1 // x2``, the quotient toward negative
     infinity, broadcast. The result has the inputs' dtype. An integer
     division by zero is 0. A Python float beside an integer array is
-    float32, where NumPy gives float64."""
-    return _arithmetic_function(operator.floordiv, x1, x2)
+    float32, where NumPy gives float64. ``dtype`` is the result dtype, as
+    in NumPy."""
+    return _arithmetic_function("floor_div_scalar", "floor_divide", x1, x2, dtype)
 
 
 def sqrt(x: ArrayLike) -> "Array":
@@ -637,38 +662,32 @@ def negative(x: ArrayLike) -> "Array":
     return op("negative", x)
 
 
-def minimum(x1: ArithmeticOperand, x2: ArithmeticOperand) -> "Array":
+def minimum(
+    x1: ArithmeticOperand, x2: ArithmeticOperand, *, dtype: DTypeLike | None = None
+) -> "Array":
     """NumPy's ``minimum``, broadcast. The result has the inputs' dtype.
     A NaN on either side gives NaN, and the minimum of ``+0`` and ``-0``
     is ``-0``. NumPy does not specify which zero it returns, and its
     answer differs between dtypes and CPUs. A Python float beside an
     integer array is float32, where
     NumPy gives float64. A Python integer that does not fit an unsigned
-    array raises ``OverflowError``."""
-    return _arithmetic_function(_minimum, x1, x2)
+    array raises ``OverflowError``. ``dtype`` is the result dtype, as in
+    NumPy."""
+    return _arithmetic_function("minimum_scalar", "minimum", x1, x2, dtype)
 
 
-def maximum(x1: ArithmeticOperand, x2: ArithmeticOperand) -> "Array":
+def maximum(
+    x1: ArithmeticOperand, x2: ArithmeticOperand, *, dtype: DTypeLike | None = None
+) -> "Array":
     """NumPy's ``maximum``, broadcast. The result has the inputs' dtype.
     A NaN on either side gives NaN, and the maximum of ``+0`` and ``-0``
     is ``+0``. NumPy does not specify which zero it returns, and its
     answer differs between dtypes and CPUs. A Python float beside an
     integer array is float32, where
     NumPy gives float64. A Python integer that does not fit an unsigned
-    array raises ``OverflowError``."""
-    return _arithmetic_function(_maximum, x1, x2)
-
-
-def _minimum(x1: ArithmeticOperand, x2: ArithmeticOperand) -> "Array":
-    if isinstance(x1, Array):
-        return x1._scalar_op("minimum_scalar", "minimum", x2)
-    return x2._scalar_op("minimum_scalar", "minimum", x1)
-
-
-def _maximum(x1: ArithmeticOperand, x2: ArithmeticOperand) -> "Array":
-    if isinstance(x1, Array):
-        return x1._scalar_op("maximum_scalar", "maximum", x2)
-    return x2._scalar_op("maximum_scalar", "maximum", x1)
+    array raises ``OverflowError``. ``dtype`` is the result dtype, as in
+    NumPy."""
+    return _arithmetic_function("maximum_scalar", "maximum", x1, x2, dtype)
 
 
 _MISSING = object()
@@ -754,15 +773,21 @@ def round(x: ArrayLike, decimals: int = 0) -> "Array":
     return op("round", x, decimals=decimals)
 
 
-def hypot(x1: ArithmeticOperand, x2: ArithmeticOperand) -> "Array":
+def hypot(
+    x1: ArithmeticOperand, x2: ArithmeticOperand, *, dtype: DTypeLike | None = None
+) -> "Array":
     """NumPy's ``hypot``: ``sqrt(x1**2 + x2**2)`` without overflow, broadcast.
     The result is the narrowest float that holds both inputs, as in NumPy:
-    float16 for uint8 and float32 for uint16."""
+    float16 for uint8 and float32 for uint16. ``dtype`` is the result
+    dtype, as in NumPy, with a constant cast to it as NumPy casts it."""
+    requested = None
+    if dtype is not None:
+        requested = _requested_dtype("hypot", x1, x2, dtype)
     if not isinstance(x1, Array):
-        x1 = Array(np.asarray(x1))
+        x1 = _logical_operand(np.asarray(x1, dtype=requested))
     if not isinstance(x2, Array):
-        x2 = Array(np.asarray(x2))
-    return _elementwise("hypot", x1, x2)
+        x2 = _logical_operand(np.asarray(x2, dtype=requested))
+    return _elementwise("hypot", x1, x2, requested)
 
 
 def power(
@@ -1327,11 +1352,64 @@ def _broadcast_pair(
     return first, second
 
 
-def _elementwise(name: str, first: "Array", second: "Array") -> "Array":
+def _requested_dtype(name: str, x1: Any, x2: Any, dtype: DTypeLike) -> np.dtype:
+    """The dtype NumPy's ``name`` writes for ``x1`` and ``x2`` with
+    ``dtype=dtype``, with float32 for float64.
+
+    NumPy's ufunc runs on zero-dimensional stand-ins, so NumPy raises its
+    own errors, such as for an operand it may not cast to ``dtype``. A
+    result mu does not store, a bool Array, or an Array whose values the
+    result does not all hold is ``NotImplementedError``: the engine casts
+    an array only to a dtype that holds it.
+    """
+    stand_ins = []
+    for x in (x1, x2):
+        if isinstance(x, Array):
+            stand_ins.append(np.zeros((), x.dtype))
+        else:
+            const = np.asarray(x)
+            stand_ins.append(np.zeros((), const.dtype) if const.ndim else x)
+    with np.errstate(all="ignore"):
+        result = getattr(np, name)(*stand_ins, dtype=dtype).dtype
+    if result == np.float64:
+        result = np.dtype(np.float32)
+    try:
+        result = supported_dtype(result)
+    except ValueError:
+        raise NotImplementedError(
+            f"{name} with dtype={result.name} is not supported; mufusion stores "
+            "uint8, uint16, float16 and float32"
+        ) from None
+    for x in (x1, x2):
+        if not isinstance(x, Array):
+            continue
+        if _is_bool(x.dtype):
+            raise NotImplementedError(
+                f"{name} of a bool array with dtype= is not supported yet; cast "
+                "it first with astype"
+            )
+        if not np.can_cast(x.dtype, result, "safe"):
+            raise NotImplementedError(
+                f"{name} of a {x.dtype.name} array with dtype={result.name} is "
+                f"not supported, since {result.name} does not hold every "
+                f"{x.dtype.name} value; cast the array first with astype"
+            )
+    return result
+
+
+def _elementwise(
+    name: str, first: "Array", second: "Array", dtype: Optional[np.dtype] = None
+) -> "Array":
     """The op ``name`` between two arrays, with NumPy's broadcasting and
-    dtype promotion. Integer division gives float32.
+    dtype promotion. Integer division gives float32. ``dtype``, from
+    ``_requested_dtype``, is the result dtype in place of the promoted one.
     """
     first, second = _broadcast_pair(name, first, second)
+    if dtype is not None:
+        attrs = {}
+        if dtype != out_dtype(catalog_op(name), first, None, second):
+            attrs["dtype"] = dtype.name
+        return op(name, first, second, **attrs)
     if _is_bool(first.dtype) and _is_bool(second.dtype):
         if name == "subtract":
             raise TypeError(
@@ -3458,18 +3536,28 @@ class Array:
         array_name: str,
         other: ArithmeticOperand,
         reverse: bool = False,
+        dtype: DTypeLike | None = None,
     ) -> "Array":
         """``self`` and ``other`` with the scalar op ``scalar_name``, or
         ``array_name`` when ``other`` is an Array or a constant that is not
         one value or one per channel. ``reverse`` puts ``other`` first.
 
-        A constant keeps an integer array's dtype when its values are
-        integers. A float constant makes an integer array float32. ``/``
-        reads an integer array as it is and writes float32. ``//`` of an
-        unsigned array rejects an integer that does not fit that dtype.
-        Integer results saturate instead of wrapping.
+        The result dtype is NumPy's, with float32 where NumPy writes
+        float64: a Python int keeps the array's dtype and a Python float
+        makes an integer array float32, and a NumPy scalar or an array
+        constant promotes by its dtype. A Python int outside an unsigned
+        array's range raises OverflowError, as in NumPy. ``dtype`` is
+        NumPy's ``dtype=``: the result dtype, with a constant cast to it
+        as NumPy casts it. The op reads the array as it is; it is not cast
+        first. Integer results saturate instead of wrapping.
         """
-        if isinstance(other, Array):
+        requested = None
+        if dtype is not None:
+            first, second = (other, self) if reverse else (self, other)
+            requested = _requested_dtype(array_name, first, second, dtype)
+            if not isinstance(other, Array):
+                other = np.asarray(other).astype(requested)
+        if isinstance(other, Array) and requested is None:
             first, second = (other, self) if reverse else (self, other)
             built = _same_shape_binary(array_name, first, second)
             if built is not None:
@@ -3484,36 +3572,35 @@ class Array:
                     f"{scalar_name}: expected a number, an array of numbers, or an Array, "
                     f"got {other!r}"
                 )
-            dtype = self.dtype
-            if _is_integer(dtype) and const.dtype.kind == "f":
-                dtype = np.dtype(np.float32)
-            elif (
-                scalar_name in ("minimum_scalar", "maximum_scalar")
-                and _is_integer(dtype)
-                and const.dtype.kind in "iu"
-            ):
-                if type(other) is int:
-                    info = np.iinfo(self.dtype)
-                    if other < int(info.min) or other > int(info.max):
-                        raise OverflowError(
-                            f"Python integer {other} out of bounds for {self.dtype.name}"
-                        )
-                else:
-                    promoted = np.result_type(self.dtype, const.dtype)
-                    if promoted != self.dtype:
-                        dtype = supported_dtype(promoted)
-            if (
-                scalar_name == "floor_div_scalar"
-                and _is_integer(self.dtype)
-                and const.dtype.kind in "iu"
-            ):
-                limit = int(np.iinfo(self.dtype).max)
-                for value in np.asarray(const).reshape(-1):
-                    as_int = int(value)
-                    if as_int < 0 or as_int > limit:
-                        raise OverflowError(
-                            f"Python integer {as_int} out of bounds for {self.dtype.name}"
-                        )
+            if requested is not None:
+                dtype = requested
+            else:
+                # NumPy's ufunc on zero-dimensional stand-ins gives NumPy's
+                # result dtype: a Python int or float stays weak, an
+                # integer true division is float64, and NumPy raises its
+                # own errors, such as OverflowError for a Python int
+                # outside an unsigned dtype.
+                stand_in = np.zeros((), self.dtype)
+                const_stand_in = np.zeros((), const.dtype) if const.ndim else other
+                pair = (
+                    (const_stand_in, stand_in)
+                    if reverse
+                    else (stand_in, const_stand_in)
+                )
+                with np.errstate(all="ignore"):
+                    dtype = getattr(np, array_name)(*pair).dtype
+                if dtype == np.float64:
+                    dtype = np.dtype(np.float32)
+                try:
+                    dtype = supported_dtype(dtype)
+                except ValueError:
+                    raise NotImplementedError(
+                        f"{array_name} of a {self.dtype.name} array and a "
+                        f"{const.dtype.name} constant is {dtype.name} in NumPy, which "
+                        "mufusion does not store; give the constant the array's "
+                        f"dtype, such as np.asarray(values, dtype=np.{self.dtype.name}), "
+                        "or pass a Python number"
+                    ) from None
             scalar = _scalar_values(self._meta, const)
             if scalar is not None:
                 values, per_frame = scalar
@@ -3522,8 +3609,10 @@ class Array:
                     attrs["per_frame"] = True
                 if reverse:
                     attrs["reverse"] = True
-                source = self if scalar_name == "div_scalar" else self.astype(dtype)
-                return op(scalar_name, source, **attrs)
+                # The op casts the array to a wider dtype attr as it reads it.
+                if dtype != out_dtype(catalog_op(scalar_name), self, None):
+                    attrs["dtype"] = dtype.name
+                return op(scalar_name, self, **attrs)
             channel_axis = (
                 self.meta.channel_axis if const.ndim == self.meta.ndim else None
             )
@@ -3532,7 +3621,7 @@ class Array:
                 channel_axis=channel_axis,
             )
         first, second = (other, self) if reverse else (self, other)
-        return _elementwise(array_name, first, second)
+        return _elementwise(array_name, first, second, requested)
 
     def __neg__(self) -> "Array":
         return negative(self)
@@ -3841,7 +3930,7 @@ class Array:
             and self._data is not None
         ):
             return _bool_as_uint8(self)
-        return mu.cast_dtype(self, dest_dtype=dest.name)
+        return mu.cast_dtype(self, dtype=dest.name)
 
     def convert_type(
         self,

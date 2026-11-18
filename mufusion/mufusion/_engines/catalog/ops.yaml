@@ -28,7 +28,10 @@
 #     - outputs: int, same (same = copy input 0), or from_attr (the
 #       value of the i32 attr <key>)
 #   dtype matches input 0 unless outputs.dtype is set, also with a
-#     geometry: a dtype name, {from_attr: <key>}, float_of_input (input
+#     geometry: a dtype name, {from_attr: <key>} (the dtype the string
+#     attr <key> names; with `default: <rule>` the attr is optional, and
+#     without it the result follows <rule>, one of the rules here that is
+#     not from_attr), float_of_input (input
 #     0's dtype when it is a float, and float32 when it is an integer, as
 #     NumPy's true division writes a float), or float_holding_input (the
 #     narrowest float that holds every value of input 0 exactly: float16
@@ -125,6 +128,16 @@ ops:
   # every engine saturates. The exception is that div_scalar
   # writes float32 for an integer input. reverse: true computes value - x
   # and value / x.
+  #
+  # Every op with a constant, add_scalar to maximum_scalar, takes an
+  # optional dtype, as NumPy's ufuncs do: the result dtype, where the
+  # caller names one or the constant's own dtype makes NumPy's result
+  # wider than the input, as uint8 with 2.5 or with a uint16 constant.
+  # Each sample is cast to dtype, keeping its value, and the op is
+  # computed there as on an input of that dtype. dtype holds every value
+  # of the input, and for div_scalar it is a float. Without it, the
+  # result dtype is the input's, or for div_scalar float32 for an integer
+  # input.
   - name: add_scalar
     id: 0
     needs_frame_index: true
@@ -132,12 +145,19 @@ ops:
       - channels: any
     outputs:
       - channels: same
+        dtype:
+          from_attr: dtype
+          default: same
     attrs:
       - key: value
         type: f32_array
         count: 0
       - key: per_frame
         type: bool
+        count: 1
+        optional: true
+      - key: dtype
+        type: string
         count: 1
         optional: true
 
@@ -148,6 +168,9 @@ ops:
       - channels: any
     outputs:
       - channels: same
+        dtype:
+          from_attr: dtype
+          default: same
     attrs:
       - key: value
         type: f32_array
@@ -158,6 +181,10 @@ ops:
         optional: true
       - key: reverse
         type: bool
+        count: 1
+        optional: true
+      - key: dtype
+        type: string
         count: 1
         optional: true
 
@@ -168,12 +195,19 @@ ops:
       - channels: any
     outputs:
       - channels: same
+        dtype:
+          from_attr: dtype
+          default: same
     attrs:
       - key: value
         type: f32_array
         count: 0
       - key: per_frame
         type: bool
+        count: 1
+        optional: true
+      - key: dtype
+        type: string
         count: 1
         optional: true
 
@@ -184,7 +218,9 @@ ops:
       - channels: any
     outputs:
       - channels: same
-        dtype: float_of_input
+        dtype:
+          from_attr: dtype
+          default: float_of_input
     attrs:
       - key: value
         type: f32_array
@@ -197,9 +233,14 @@ ops:
         type: bool
         count: 1
         optional: true
+      - key: dtype
+        type: string
+        count: 1
+        optional: true
 
   # x // value, the quotient toward negative infinity. The result has the
-  # input's dtype. An integer division by zero writes 0. A float division
+  # input's dtype, or dtype. An integer division by zero writes 0. A
+  # float division
   # by zero writes a signed infinity, 0/0 and an infinite dividend over a
   # finite divisor are NaN, and -0 keeps its sign. reverse puts value first.
   - name: floor_div_scalar
@@ -209,6 +250,9 @@ ops:
       - channels: any
     outputs:
       - channels: same
+        dtype:
+          from_attr: dtype
+          default: same
     attrs:
       - key: value
         type: f32_array
@@ -221,8 +265,13 @@ ops:
         type: bool
         count: 1
         optional: true
+      - key: dtype
+        type: string
+        count: 1
+        optional: true
 
-  # The smaller of each sample and value. The result has the input's dtype.
+  # The smaller of each sample and value. The result has the input's
+  # dtype, or dtype.
   # A NaN on either side gives NaN. The minimum of +0 and -0 is -0.
   - name: minimum_scalar
     id: 5
@@ -231,6 +280,9 @@ ops:
       - channels: any
     outputs:
       - channels: same
+        dtype:
+          from_attr: dtype
+          default: same
     attrs:
       - key: value
         type: f32_array
@@ -239,8 +291,13 @@ ops:
         type: bool
         count: 1
         optional: true
+      - key: dtype
+        type: string
+        count: 1
+        optional: true
 
-  # The larger of each sample and value. The result has the input's dtype.
+  # The larger of each sample and value. The result has the input's
+  # dtype, or dtype.
   # A NaN on either side gives NaN. The maximum of +0 and -0 is +0.
   - name: maximum_scalar
     id: 6
@@ -249,12 +306,19 @@ ops:
       - channels: any
     outputs:
       - channels: same
+        dtype:
+          from_attr: dtype
+          default: same
     attrs:
       - key: value
         type: f32_array
         count: 0
       - key: per_frame
         type: bool
+        count: 1
+        optional: true
+      - key: dtype
+        type: string
         count: 1
         optional: true
 
@@ -267,6 +331,10 @@ ops:
   # results are rounded to the nearest integer and saturate to the
   # dtype's range, where NumPy wraps them; every engine saturates. divide
   # writes float32 when the promoted dtype is an integer.
+  #
+  # add through hypot take an optional dtype, as NumPy's ufuncs do: the
+  # result dtype, which then replaces the promoted dtype above. It holds
+  # every value of both inputs, and for divide and hypot it is a float.
   - name: add
     id: 7
     needs_frame_index: true
@@ -275,9 +343,15 @@ ops:
       - channels: any
     outputs:
       - channels: same
-        dtype: promoted
+        dtype:
+          from_attr: dtype
+          default: promoted
         geometry: broadcast
-    attrs: []
+    attrs:
+      - key: dtype
+        type: string
+        count: 1
+        optional: true
 
   - name: subtract
     id: 8
@@ -287,9 +361,15 @@ ops:
       - channels: any
     outputs:
       - channels: same
-        dtype: promoted
+        dtype:
+          from_attr: dtype
+          default: promoted
         geometry: broadcast
-    attrs: []
+    attrs:
+      - key: dtype
+        type: string
+        count: 1
+        optional: true
 
   - name: multiply
     id: 9
@@ -299,9 +379,15 @@ ops:
       - channels: any
     outputs:
       - channels: same
-        dtype: promoted
+        dtype:
+          from_attr: dtype
+          default: promoted
         geometry: broadcast
-    attrs: []
+    attrs:
+      - key: dtype
+        type: string
+        count: 1
+        optional: true
 
   - name: divide
     id: 10
@@ -311,15 +397,21 @@ ops:
       - channels: any
     outputs:
       - channels: same
-        dtype: float_of_promoted
+        dtype:
+          from_attr: dtype
+          default: float_of_promoted
         geometry: broadcast
-    attrs: []
+    attrs:
+      - key: dtype
+        type: string
+        count: 1
+        optional: true
 
   # x1 // x2, the quotient toward negative infinity, broadcast and
-  # promoted as divide is. The result has the promoted dtype. An integer
-  # division by zero writes 0. A float division by zero writes a signed
-  # infinity, 0/0 and an infinite dividend over a finite divisor are NaN,
-  # and -0 keeps its sign.
+  # promoted as divide is. The result has the promoted dtype, or dtype.
+  # An integer division by zero writes 0. A float division by zero writes
+  # a signed infinity, 0/0 and an infinite dividend over a finite divisor
+  # are NaN, and -0 keeps its sign.
   - name: floor_divide
     id: 11
     needs_frame_index: true
@@ -328,12 +420,18 @@ ops:
       - channels: any
     outputs:
       - channels: same
-        dtype: promoted
+        dtype:
+          from_attr: dtype
+          default: promoted
         geometry: broadcast
-    attrs: []
+    attrs:
+      - key: dtype
+        type: string
+        count: 1
+        optional: true
 
   # The smaller of each pair, broadcast and promoted as add is. The
-  # result has the promoted dtype. A NaN on either side gives NaN. The
+  # result has the promoted dtype, or dtype. A NaN on either side gives NaN. The
   # minimum of +0 and -0 is -0.
   - name: minimum
     id: 12
@@ -343,12 +441,18 @@ ops:
       - channels: any
     outputs:
       - channels: same
-        dtype: promoted
+        dtype:
+          from_attr: dtype
+          default: promoted
         geometry: broadcast
-    attrs: []
+    attrs:
+      - key: dtype
+        type: string
+        count: 1
+        optional: true
 
   # The larger of each pair, broadcast and promoted as add is. The
-  # result has the promoted dtype. A NaN on either side gives NaN. The
+  # result has the promoted dtype, or dtype. A NaN on either side gives NaN. The
   # maximum of +0 and -0 is +0.
   - name: maximum
     id: 13
@@ -358,9 +462,15 @@ ops:
       - channels: any
     outputs:
       - channels: same
-        dtype: promoted
+        dtype:
+          from_attr: dtype
+          default: promoted
         geometry: broadcast
-    attrs: []
+    attrs:
+      - key: dtype
+        type: string
+        count: 1
+        optional: true
 
   # Nonzero is true, including NaN and inf. +0 and -0 are false. The
   # result is bool. The inputs broadcast as in NumPy: each input's
@@ -771,7 +881,8 @@ ops:
   # does not overflow. The inputs broadcast and promote as add does. The
   # result has the narrowest float that holds the promoted dtype, as in
   # NumPy: float16 for uint8, float32 for uint16, and a float stays
-  # itself. Each sample is computed on the inputs cast to that float.
+  # itself, or the float dtype names. Each sample is computed on the
+  # inputs cast to that float.
   - name: hypot
     id: 47
     needs_frame_index: true
@@ -780,9 +891,15 @@ ops:
       - channels: any
     outputs:
       - channels: same
-        dtype: float_holding_promoted
+        dtype:
+          from_attr: dtype
+          default: float_holding_promoted
         geometry: broadcast
-    attrs: []
+    attrs:
+      - key: dtype
+        type: string
+        count: 1
+        optional: true
 
   # base ** exponent for each pair of samples. The two inputs have one
   # dtype, and the result has that dtype. The inputs broadcast as in
@@ -1397,7 +1514,7 @@ ops:
         count: 1
         optional: true
 
-  # Each sample stored in dest_dtype, as the same number. Unlike
+  # NumPy's astype: each sample stored in dtype, as the same number. Unlike
   # convert_dtype there is no range scale and no clip. A float stored as
   # an integer is truncated toward zero, and a value outside the
   # destination range saturates to it: NaN and a negative become 0, and
@@ -1415,9 +1532,9 @@ ops:
     outputs:
       - channels: same
         dtype:
-          from_attr: dest_dtype
+          from_attr: dtype
     attrs:
-      - key: dest_dtype
+      - key: dtype
         type: string
         count: 1
 

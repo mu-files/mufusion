@@ -82,7 +82,7 @@ def resolve_wire(
 
     An integer attr is its catalog index, a tag, and the value: an ``i32``
     or a bool, an enum value's integer in the catalog, or ``dtype.num`` for
-    ``dest_dtype``. A float, an array, or a free string is one of the
+    ``dest_dtype`` and ``dtype``. A float, an array, or a free string is one of the
     values beside the integers, and the third number is its position there.
     ``None`` when the op has no attrs.
     """
@@ -100,7 +100,7 @@ def resolve_wire(
             ints.append((index, _TAG_I32, int(value)))
         elif typ == "string" and item.get("values"):
             ints.append((index, _TAG_ENUM, item["values"][value]))
-        elif typ == "string" and key == "dest_dtype":
+        elif typ == "string" and key in ("dest_dtype", "dtype"):
             ints.append((index, _TAG_DTYPE, int(np.dtype(value).num)))
         else:
             ints.append((index, _TAG_SIDE, len(sides)))
@@ -136,11 +136,16 @@ def out_dtype(
     promotion of the dtypes of ``x`` and the next input, and
     ``float_of_promoted`` and ``float_holding_promoted`` apply the two
     float rules to it. ``dtype:<name>`` is that dtype. ``attr:<key>`` is
-    the dtype named by that attr.
+    the dtype named by that attr. ``attr:<key>|<rule>`` is that too when
+    the attr is set, and ``<rule>`` otherwise.
     """
     from .._array import supported_dtype
 
     rule = spec.dtype
+    if rule.startswith("attr:") and "|" in rule:
+        rule, default = rule.split("|", 1)
+        if attrs is None or attrs.get(rule[5:]) is None:
+            rule = default
     if rule == "same":
         return x.meta.dtype
     if rule == "float_of_input":
@@ -908,18 +913,22 @@ def _same_shape_result(
 ) -> bool:
     """True when this op's result meta is ``x.meta``.
 
-    A broadcast op with no attrs writes that meta when every input has
-    ``x``'s shape and dtype, the op's result dtype is that dtype, and the
-    engine reads every input.
+    A broadcast op called with no attrs, all of which are optional, writes
+    that meta when every input has ``x``'s shape and dtype, the op's
+    result dtype is that dtype, and the engine reads every input.
     """
-    if attrs or spec.attr_specs or spec.geometry != "broadcast":
+    if (
+        attrs
+        or not all(item.get("optional") for item in spec.attr_specs)
+        or spec.geometry != "broadcast"
+    ):
         return False
     shape = x.shape
     dtype = x.dtype
     for inp in inputs:
         if inp.shape != shape or inp.dtype is not dtype or not _engine_reads(inp.meta):
             return False
-    if spec.dtype in ("same", "promoted"):
+    if spec.dtype.rsplit("|", 1)[-1] in ("same", "promoted"):
         return True
     return out_dtype(spec, x, None, *inputs[1:]) is dtype
 

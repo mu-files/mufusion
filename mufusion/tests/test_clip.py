@@ -165,9 +165,10 @@ def test_a_float_constant_beside_an_integer_is_float32():
     _check(got, want)
 
 
-def test_a_wider_integer_constant_is_not_cast_to_the_array():
+def test_a_signed_integer_constant_on_an_unsigned_array_is_not_stored():
+    """NumPy's result is int16."""
     values = np.arange(4, dtype=np.uint8)
-    with pytest.raises(ValueError, match="int16"):
+    with pytest.raises(NotImplementedError, match="int16"):
         _minimum(mu, mu.Array(values), np.int16(-1))
 
 

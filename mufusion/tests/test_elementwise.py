@@ -139,9 +139,16 @@ def test_an_ndarray_on_either_side_stays_lazy(name):
         _check(got, want, divide=name == "div")
 
 
-def test_an_integer_ndarray_keeps_a_uint8_array_uint8():
+def test_an_int64_ndarray_on_a_uint8_array_is_not_stored():
+    """NumPy's result is int64."""
     arr = np.full((2, 3), 250, dtype=np.uint8)
-    got = mu.Array(arr) + np.array([[1, 2, 10], [0, 5, 6]])
+    with pytest.raises(NotImplementedError, match="dtype=np.uint8"):
+        mu.Array(arr) + np.array([[1, 2, 10], [0, 5, 6]])
+
+
+def test_a_uint8_ndarray_keeps_a_uint8_array_uint8():
+    arr = np.full((2, 3), 250, dtype=np.uint8)
+    got = mu.Array(arr) + np.array([[1, 2, 10], [0, 5, 6]], dtype=np.uint8)
     _check(got, np.array([[251, 252, 255], [250, 255, 255]], dtype=np.uint8))
 
 

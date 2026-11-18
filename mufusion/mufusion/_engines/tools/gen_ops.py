@@ -168,7 +168,12 @@ _DTYPE_NAMES = ("float32", "float16", "uint8", "uint16", "bool")
 
 
 def _out_dtype_expr(out_spec: dict[str, Any]) -> str:
-    """The dtype rule, as data: a name, not a function."""
+    """The dtype rule, as data: a name, not a function.
+
+    ``{from_attr: key}`` is ``"attr:key"``. With ``default: rule`` it is
+    ``"attr:key|rule"``: the attr is optional, and without it the result
+    follows ``rule``.
+    """
     dtype_spec = out_spec.get("dtype", "same")
     if dtype_spec is None or dtype_spec == "same":
         return '"same"'
@@ -184,7 +189,13 @@ def _out_dtype_expr(out_spec: dict[str, Any]) -> str:
         attr_key = dtype_spec.get("from_attr")
         if not attr_key:
             raise ValueError(f"invalid dtype spec: {dtype_spec!r}")
-        return f'"attr:{attr_key}"'
+        default = dtype_spec.get("default")
+        if default is None:
+            return f'"attr:{attr_key}"'
+        if isinstance(default, dict):
+            raise ValueError(f"invalid dtype spec: {dtype_spec!r}")
+        default_expr = _out_dtype_expr({"dtype": default})
+        return f'"attr:{attr_key}|{default_expr[1:-1]}"'
     if isinstance(dtype_spec, str):
         if dtype_spec not in _DTYPE_NAMES:
             raise ValueError(f"invalid dtype spec: {dtype_spec!r}")
@@ -346,16 +357,18 @@ def gen_ops_py(doc: dict[str, Any]) -> str:
         "    geometry: str | None",
         "",
         "    def writes_input_meta(self) -> bool:",
-        '        """True when the result of matching inputs is input 0\'s meta.',
+        '        """True when the result of matching inputs, with no attrs, is',
+        "        input 0's meta.",
         "",
-        "        The op has no attrs, its geometry is ``broadcast``, and its dtype",
-        "        rule is ``same`` or ``promoted``, which keep a dtype both inputs",
-        "        have.",
+        "        Every attr of the op is optional, its geometry is ``broadcast``,",
+        "        and its dtype rule without attrs is ``same`` or ``promoted``,",
+        "        which keep a dtype both inputs have.",
         '        """',
+        '        rule = self.dtype.rsplit("|", 1)[-1]',
         "        return (",
-        "            not self.attr_specs",
+        '            all(item.get("optional") for item in self.attr_specs)',
         '            and self.geometry == "broadcast"',
-        '            and self.dtype in ("same", "promoted")',
+        '            and rule in ("same", "promoted")',
         "        )",
         "",
         "",

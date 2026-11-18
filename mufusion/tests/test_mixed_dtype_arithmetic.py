@@ -1,7 +1,10 @@
-"""The arithmetic ops between two arrays of different dtypes: one node,
+"""The arithmetic ops between two arrays of different dtypes, and between
+an integer array and a constant that makes the result wider: one node,
 NumPy's result dtype, and NumPy's values with integer results saturated."""
 
 from __future__ import annotations
+
+import operator
 
 import numpy as np
 import pytest
@@ -69,3 +72,210 @@ def test_a_mixed_pair_is_one_node_on_the_arrays_given(name):
     assert got._node.op is Op[name]
     node_first, node_second = got._node.inputs
     assert node_first is first and node_second is second
+
+
+_OPERATORS = {
+    "add": operator.add,
+    "subtract": operator.sub,
+    "multiply": operator.mul,
+    "divide": operator.truediv,
+    "floor_divide": operator.floordiv,
+}
+
+
+def _apply_scalar(lib, name, array, value, reverse):
+    """``name`` of ``array`` and the constant ``value``, with ``value``
+    first when ``reverse``."""
+    first, second = (value, array) if reverse else (array, value)
+    if name in ("minimum", "maximum"):
+        return getattr(lib, name)(first, second)
+    return _OPERATORS[name](first, second)
+
+
+def _expected_scalar(name, array, value, reverse):
+    """NumPy's result, with integer results saturated instead of wrapped
+    and float32 where NumPy writes float64."""
+    with np.errstate(over="ignore"):
+        dtype = _apply_scalar(np, name, array, value, reverse).dtype
+    if dtype == np.float64:
+        dtype = np.dtype(np.float32)
+    exact = _apply_scalar(np, name, array.astype(np.float64), value, reverse)
+    if dtype.kind == "u":
+        exact = np.clip(exact, 0, np.iinfo(dtype).max)
+    with np.errstate(over="ignore"):
+        return exact.astype(dtype)
+
+
+@pytest.mark.parametrize("reverse", (False, True))
+@pytest.mark.parametrize("value", (2.5, [2.5, 3.25, 4.0]))
+@pytest.mark.parametrize("dtype", (np.uint8, np.uint16))
+@pytest.mark.parametrize("name", (*_OPERATORS, "minimum", "maximum"))
+def test_an_integer_array_with_a_float_constant_matches_numpy(
+    name, dtype, value, reverse
+):
+    array = _values((5, 70, 3), dtype, 1)
+    got = _apply_scalar(mu, name, mu.Array(array), value, reverse)
+    want = _expected_scalar(name, array, value, reverse)
+    assert got.dtype == want.dtype == np.float32
+    np.testing.assert_allclose(got.realize(), want, rtol=1e-6, atol=0)
+
+
+@pytest.mark.parametrize("name", ("minimum", "maximum"))
+def test_a_wider_integer_constant_matches_numpy(name):
+    array = _values((5, 70, 3), np.uint8, 0)
+    value = np.uint16(300)
+    got = _apply_scalar(mu, name, mu.Array(array), value, False)
+    want = _expected_scalar(name, array, value, False)
+    assert got.dtype == want.dtype == np.uint16
+    np.testing.assert_array_equal(got.realize(), want)
+
+
+_MU_DTYPES = {np.dtype(dtype) for dtype in _DTYPES}
+# Every kind of operand beside an array: Python numbers, a NumPy scalar of
+# each dtype, zero-dimensional arrays, lists, ndarrays, and an mu.Array.
+_OPERANDS = {
+    "python bool": True,
+    "np.bool": np.bool_(True),
+    "python int": 3,
+    "python int above uint8": 300,
+    "negative python int": -1,
+    "python float": 2.5,
+    "np.uint8": np.uint8(3),
+    "np.uint16": np.uint16(300),
+    "np.int16": np.int16(3),
+    "np.int64": np.int64(3),
+    "np.float16": np.float16(2.5),
+    "np.float32": np.float32(2.5),
+    "np.float64": np.float64(2.5),
+    "0-d int array": np.array(3),
+    "0-d float32 array": np.array(2.5, dtype=np.float32),
+    "int list": [1, 2, 3],
+    "float list": [2.5, 3.25, 4.0],
+    "uint8 per channel": np.uint8([1, 2, 3]),
+    "float16 per channel": np.float16([2.5, 3.25, 4.0]),
+    "uint16 ndarray": _values((5, 70, 3), np.uint16, 1),
+    "float32 ndarray": _values((5, 70, 1), np.float32, 1),
+    **{
+        f"{np.dtype(dtype).name} mu.Array": _values((5, 70, 3), dtype, 1)
+        for dtype in _DTYPES
+    },
+}
+
+
+@pytest.mark.parametrize("reverse", (False, True))
+@pytest.mark.parametrize("operand", _OPERANDS)
+@pytest.mark.parametrize("dtype", _DTYPES)
+@pytest.mark.parametrize("name", (*_OPERATORS, "minimum", "maximum"))
+def test_an_array_with_any_operand_matches_numpy(name, dtype, operand, reverse):
+    """NumPy's dtype and values, with float32 for float64 and integer
+    results saturated; NumPy's exception where NumPy raises; and
+    NotImplementedError where NumPy's dtype is one mu does not store."""
+    array = _values((5, 70, 3), dtype, 1)
+    value = _OPERANDS[operand]
+    mu_value = mu.Array(value) if operand.endswith("mu.Array") else value
+    try:
+        want = _expected_scalar(name, array, value, reverse)
+    except Exception as error:
+        with pytest.raises(type(error)):
+            _apply_scalar(mu, name, mu.Array(array), mu_value, reverse)
+        return
+    if want.dtype not in _MU_DTYPES:
+        with pytest.raises(NotImplementedError):
+            _apply_scalar(mu, name, mu.Array(array), mu_value, reverse)
+        return
+    got = _apply_scalar(mu, name, mu.Array(array), mu_value, reverse)
+    assert got.dtype == want.dtype
+    rtol = {"f2": 1e-3, "f4": 1e-6}.get(want.dtype.str[1:], 0)
+    np.testing.assert_allclose(got.realize(), want, rtol=rtol, atol=0)
+
+
+@pytest.mark.parametrize("name", ("add", "minimum"))
+def test_a_wider_constant_is_one_node_on_the_array_given(name):
+    array = mu.Array(_values((5, 70, 3), np.uint8, 0))
+    got = _apply_scalar(mu, name, array, 2.5, False)
+    assert got._node.op is Op[f"{name}_scalar"]
+    assert got._node.inputs == (array,)
+    assert got._node.attrs["dtype"] == "float32"
+
+
+# Operands beside the array for the dtype= tests: Python numbers, a NumPy
+# scalar, a list, and an mu.Array of each dtype.
+_DTYPE_OPERANDS = {
+    "python int": 3,
+    "python float": 2.5,
+    "np.uint16": np.uint16(300),
+    "uint8 per channel": np.uint8([1, 2, 3]),
+    **{
+        f"{np.dtype(dtype).name} mu.Array": _values((5, 70, 3), dtype, 1)
+        for dtype in _DTYPES
+    },
+}
+_REQUESTED = (np.uint8, np.uint16, np.float16, np.float32, np.float64, np.int16)
+
+
+def _apply_with_dtype(lib, name, array, value, reverse, dtype):
+    """``name`` of ``array`` and ``value`` with ``dtype=dtype``, with
+    ``value`` first when ``reverse``."""
+    first, second = (value, array) if reverse else (array, value)
+    return getattr(lib, name)(first, second, dtype=dtype)
+
+
+@pytest.mark.parametrize("reverse", (False, True))
+@pytest.mark.parametrize("dtype", _REQUESTED)
+@pytest.mark.parametrize("operand", _DTYPE_OPERANDS)
+@pytest.mark.parametrize("array_dtype", _DTYPES)
+@pytest.mark.parametrize("name", (*_NAMES,))
+def test_the_dtype_keyword_matches_numpy(name, array_dtype, operand, dtype, reverse):
+    """NumPy's dtype, with float32 for float64, and NumPy's values with
+    integer results saturated; NumPy's exception where NumPy raises; and
+    NotImplementedError where the result is a dtype mu does not store or
+    does not hold every value of an array."""
+    array = _values((5, 70, 3), array_dtype, 1)
+    value = _DTYPE_OPERANDS[operand]
+    is_array = operand.endswith("mu.Array")
+    mu_value = mu.Array(value) if is_array else value
+    try:
+        with np.errstate(over="ignore"):
+            result = _apply_with_dtype(np, name, array, value, reverse, dtype).dtype
+    except Exception as error:
+        with pytest.raises(type(error)):
+            _apply_with_dtype(mu, name, mu.Array(array), mu_value, reverse, dtype)
+        return
+    if result == np.float64:
+        result = np.dtype(np.float32)
+    arrays = (array, value) if is_array else (array,)
+    if result not in _MU_DTYPES or not all(
+        np.can_cast(operand_array.dtype, result, "safe") for operand_array in arrays
+    ):
+        with pytest.raises(NotImplementedError):
+            _apply_with_dtype(mu, name, mu.Array(array), mu_value, reverse, dtype)
+        return
+    got = _apply_with_dtype(mu, name, mu.Array(array), mu_value, reverse, dtype)
+    # NumPy casts each operand to the result dtype and computes there.
+    first, second = (
+        np.asarray(operand_value).astype(result).astype(np.float64)
+        for operand_value in ((value, array) if reverse else (array, value))
+    )
+    exact = getattr(np, name)(first, second)
+    if result.kind == "u":
+        exact = np.clip(np.floor(exact + 0.5), 0, np.iinfo(result).max)
+    with np.errstate(over="ignore"):
+        want = exact.astype(result)
+    assert got.dtype == result
+    rtol = {"f2": 1e-3, "f4": 1e-6}.get(result.str[1:], 0)
+    np.testing.assert_allclose(got.realize(), want, rtol=rtol, atol=0)
+
+
+@pytest.mark.parametrize("name", _NAMES)
+def test_the_dtype_keyword_is_one_node_on_the_arrays_given(name):
+    """The node has the dtype attr when the dtype differs from the one the
+    op writes without it: float32 is that dtype for divide of uint8."""
+    first = mu.Array(_values((5, 70, 3), np.uint8, 0))
+    second = mu.Array(_values((5, 70, 3), np.uint8, 1))
+    got = getattr(mu, name)(first, second, dtype=np.float32)
+    without = getattr(mu, name)(first, second)
+    assert got._node.op is Op[name]
+    assert got._node.inputs == (first, second)
+    want = None if without.dtype == np.float32 else "float32"
+    assert (got._node.attrs or {}).get("dtype") == want
+    assert got.dtype == np.float32

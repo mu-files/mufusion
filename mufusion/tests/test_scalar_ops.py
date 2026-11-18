@@ -109,9 +109,16 @@ def test_a_value_per_channel_scales_each_channel_of_a_packed_array():
     _check(mu.Array(src) - np.array(gains), src - np.float32(gains))
 
 
-def test_an_int_list_on_a_uint8_array_keeps_uint8():
+def test_an_int_list_on_a_uint8_array_is_not_stored():
+    """NumPy reads the list as int64, and its result is int64."""
     src = np.full((2, 2, 3), 250, dtype=np.uint8)
-    got = mu.Array(src) + [1, 2, 10]
+    with pytest.raises(NotImplementedError, match="dtype=np.uint8"):
+        mu.Array(src) + [1, 2, 10]
+
+
+def test_a_uint8_list_on_a_uint8_array_keeps_uint8():
+    src = np.full((2, 2, 3), 250, dtype=np.uint8)
+    got = mu.Array(src) + np.uint8([1, 2, 10])
     want = np.broadcast_to(np.array([251, 252, 255], dtype=np.uint8), (2, 2, 3))
     _check(got, want)
 
@@ -119,13 +126,13 @@ def test_an_int_list_on_a_uint8_array_keeps_uint8():
 @pytest.mark.parametrize("dtype", ["uint8", "float32"])
 def test_a_value_per_channel_scales_each_channel_of_a_chw_array(dtype):
     chw = (np.arange(3 * 4 * 5) % 50).reshape(3, 4, 5).astype(dtype)
-    gains = np.array([1, 2, 3]).reshape(3, 1, 1)
+    gains = np.array([1, 2, 3], dtype=dtype).reshape(3, 1, 1)
     got = mu.Array(chw, channel_axis=0) * gains
     assert got.meta.channel_axis == 0
     if dtype == "uint8":
         want = _saturate(chw.astype(np.float32) * gains, np.dtype(dtype))
     else:
-        want = chw * gains.astype(np.float32)
+        want = chw * gains
     _check(got, want)
 
 

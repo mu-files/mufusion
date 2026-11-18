@@ -134,16 +134,18 @@ class CatalogOp:
     geometry: str | None
 
     def writes_input_meta(self) -> bool:
-        """True when the result of matching inputs is input 0's meta.
+        """True when the result of matching inputs, with no attrs, is
+        input 0's meta.
 
-        The op has no attrs, its geometry is ``broadcast``, and its dtype
-        rule is ``same`` or ``promoted``, which keep a dtype both inputs
-        have.
+        Every attr of the op is optional, its geometry is ``broadcast``,
+        and its dtype rule without attrs is ``same`` or ``promoted``,
+        which keep a dtype both inputs have.
         """
+        rule = self.dtype.rsplit("|", 1)[-1]
         return (
-            not self.attr_specs
+            all(item.get("optional") for item in self.attr_specs)
             and self.geometry == "broadcast"
-            and self.dtype in ("same", "promoted")
+            and rule in ("same", "promoted")
         )
 
 
@@ -164,10 +166,16 @@ add_scalar = CatalogOp(
     "key": "per_frame",
     "optional": true,
     "type": "bool"
+  },
+  {
+    "count": 1,
+    "key": "dtype",
+    "optional": true,
+    "type": "string"
   }
 ]""")
     ),
-    dtype="same",
+    dtype="attr:dtype|same",
     channels="same",
     geometry=None,
 )
@@ -195,10 +203,16 @@ sub_scalar = CatalogOp(
     "key": "reverse",
     "optional": true,
     "type": "bool"
+  },
+  {
+    "count": 1,
+    "key": "dtype",
+    "optional": true,
+    "type": "string"
   }
 ]""")
     ),
-    dtype="same",
+    dtype="attr:dtype|same",
     channels="same",
     geometry=None,
 )
@@ -220,10 +234,16 @@ mul_scalar = CatalogOp(
     "key": "per_frame",
     "optional": true,
     "type": "bool"
+  },
+  {
+    "count": 1,
+    "key": "dtype",
+    "optional": true,
+    "type": "string"
   }
 ]""")
     ),
-    dtype="same",
+    dtype="attr:dtype|same",
     channels="same",
     geometry=None,
 )
@@ -251,10 +271,16 @@ div_scalar = CatalogOp(
     "key": "reverse",
     "optional": true,
     "type": "bool"
+  },
+  {
+    "count": 1,
+    "key": "dtype",
+    "optional": true,
+    "type": "string"
   }
 ]""")
     ),
-    dtype="float_of_input",
+    dtype="attr:dtype|float_of_input",
     channels="same",
     geometry=None,
 )
@@ -282,10 +308,16 @@ floor_div_scalar = CatalogOp(
     "key": "reverse",
     "optional": true,
     "type": "bool"
+  },
+  {
+    "count": 1,
+    "key": "dtype",
+    "optional": true,
+    "type": "string"
   }
 ]""")
     ),
-    dtype="same",
+    dtype="attr:dtype|same",
     channels="same",
     geometry=None,
 )
@@ -307,10 +339,16 @@ minimum_scalar = CatalogOp(
     "key": "per_frame",
     "optional": true,
     "type": "bool"
+  },
+  {
+    "count": 1,
+    "key": "dtype",
+    "optional": true,
+    "type": "string"
   }
 ]""")
     ),
-    dtype="same",
+    dtype="attr:dtype|same",
     channels="same",
     geometry=None,
 )
@@ -332,10 +370,16 @@ maximum_scalar = CatalogOp(
     "key": "per_frame",
     "optional": true,
     "type": "bool"
+  },
+  {
+    "count": 1,
+    "key": "dtype",
+    "optional": true,
+    "type": "string"
   }
 ]""")
     ),
-    dtype="same",
+    dtype="attr:dtype|same",
     channels="same",
     geometry=None,
 )
@@ -345,8 +389,17 @@ add = CatalogOp(
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
-    attr_specs=tuple(json.loads(r"""[]""")),
-    dtype="promoted",
+    attr_specs=tuple(
+        json.loads(r"""[
+  {
+    "count": 1,
+    "key": "dtype",
+    "optional": true,
+    "type": "string"
+  }
+]""")
+    ),
+    dtype="attr:dtype|promoted",
     channels="same",
     geometry="broadcast",
 )
@@ -356,8 +409,17 @@ subtract = CatalogOp(
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
-    attr_specs=tuple(json.loads(r"""[]""")),
-    dtype="promoted",
+    attr_specs=tuple(
+        json.loads(r"""[
+  {
+    "count": 1,
+    "key": "dtype",
+    "optional": true,
+    "type": "string"
+  }
+]""")
+    ),
+    dtype="attr:dtype|promoted",
     channels="same",
     geometry="broadcast",
 )
@@ -367,8 +429,17 @@ multiply = CatalogOp(
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
-    attr_specs=tuple(json.loads(r"""[]""")),
-    dtype="promoted",
+    attr_specs=tuple(
+        json.loads(r"""[
+  {
+    "count": 1,
+    "key": "dtype",
+    "optional": true,
+    "type": "string"
+  }
+]""")
+    ),
+    dtype="attr:dtype|promoted",
     channels="same",
     geometry="broadcast",
 )
@@ -378,8 +449,17 @@ divide = CatalogOp(
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
-    attr_specs=tuple(json.loads(r"""[]""")),
-    dtype="float_of_promoted",
+    attr_specs=tuple(
+        json.loads(r"""[
+  {
+    "count": 1,
+    "key": "dtype",
+    "optional": true,
+    "type": "string"
+  }
+]""")
+    ),
+    dtype="attr:dtype|float_of_promoted",
     channels="same",
     geometry="broadcast",
 )
@@ -389,8 +469,17 @@ floor_divide = CatalogOp(
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
-    attr_specs=tuple(json.loads(r"""[]""")),
-    dtype="promoted",
+    attr_specs=tuple(
+        json.loads(r"""[
+  {
+    "count": 1,
+    "key": "dtype",
+    "optional": true,
+    "type": "string"
+  }
+]""")
+    ),
+    dtype="attr:dtype|promoted",
     channels="same",
     geometry="broadcast",
 )
@@ -400,8 +489,17 @@ minimum = CatalogOp(
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
-    attr_specs=tuple(json.loads(r"""[]""")),
-    dtype="promoted",
+    attr_specs=tuple(
+        json.loads(r"""[
+  {
+    "count": 1,
+    "key": "dtype",
+    "optional": true,
+    "type": "string"
+  }
+]""")
+    ),
+    dtype="attr:dtype|promoted",
     channels="same",
     geometry="broadcast",
 )
@@ -411,8 +509,17 @@ maximum = CatalogOp(
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
-    attr_specs=tuple(json.loads(r"""[]""")),
-    dtype="promoted",
+    attr_specs=tuple(
+        json.loads(r"""[
+  {
+    "count": 1,
+    "key": "dtype",
+    "optional": true,
+    "type": "string"
+  }
+]""")
+    ),
+    dtype="attr:dtype|promoted",
     channels="same",
     geometry="broadcast",
 )
@@ -793,8 +900,17 @@ hypot = CatalogOp(
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
-    attr_specs=tuple(json.loads(r"""[]""")),
-    dtype="float_holding_promoted",
+    attr_specs=tuple(
+        json.loads(r"""[
+  {
+    "count": 1,
+    "key": "dtype",
+    "optional": true,
+    "type": "string"
+  }
+]""")
+    ),
+    dtype="attr:dtype|float_holding_promoted",
     channels="same",
     geometry="broadcast",
 )
@@ -1547,12 +1663,12 @@ cast_dtype = CatalogOp(
         json.loads(r"""[
   {
     "count": 1,
-    "key": "dest_dtype",
+    "key": "dtype",
     "type": "string"
   }
 ]""")
     ),
-    dtype="attr:dest_dtype",
+    dtype="attr:dtype",
     channels="same",
     geometry=None,
 )

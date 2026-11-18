@@ -229,7 +229,7 @@ def test_an_op_without_its_own_placement_keeps_its_inputs(name):
     pixel positions measures them as on the input."""
     op = OPS_BY_NAME[name]
     channels = op.in_channels[0] or 3
-    attrs = {"dest_dtype": "float32", "columns": 3}
+    attrs = {"dest_dtype": "float32", "dtype": "float32", "columns": 3}
     for kind, x in _offset_inputs(channels).items():
         out = infer_out_meta(op, x, attrs)
         placement = (out.origin, out.canvas, out.oob_valid)
