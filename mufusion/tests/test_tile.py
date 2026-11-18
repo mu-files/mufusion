@@ -7,7 +7,8 @@ import pytest
 
 import mufusion as mu
 from mufusion._array import Array
-from mufusion._engines.graph import op
+from mufusion._engines import ops
+from mufusion._engines.graph import emit
 
 
 def test_tile_rows_and_columns():
@@ -95,7 +96,7 @@ def test_tile_between_span_op_and_orientation():
     """The chain runs in dest rects smaller than the 600-px tiled row."""
     src = np.random.default_rng(0).random((40, 600), dtype=np.float32)
     tiled = mu.tile(Array(src) * 2, (2, 2))
-    out = op("orientation", tiled, orientation=1).realize()
+    out = emit(ops.orientation, tiled, orientation=1).realize()
     np.testing.assert_allclose(out, np.tile(src * 2, (2, 2)), rtol=1e-6)
 
 

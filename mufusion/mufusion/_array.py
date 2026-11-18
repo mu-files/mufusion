@@ -15,8 +15,9 @@ import numpy as np
 from numpy.lib.array_utils import normalize_axis_index, normalize_axis_tuple
 from numpy.typing import DTypeLike
 
-from ._engines.build import OpNode, op, out_dtype
-from ._engines.ops import Op, catalog_op
+from ._engines import ops as catalog
+from ._engines.build import OpNode, emit, out_dtype
+from ._engines.ops import CatalogOp, Op
 
 # The dtypes an array can hold.
 SUPPORTED_DTYPES = tuple(
@@ -342,24 +343,22 @@ def spatial_reading(meta: ArrayMeta) -> Tuple[bool, Tuple[int, int, int]]:
 
 
 def _arithmetic_function(
-    scalar_name: str,
-    array_name: str,
+    scalar_op: CatalogOp,
+    array_op: CatalogOp,
     x1: ArithmeticOperand,
     x2: ArithmeticOperand,
     dtype: DTypeLike | None,
 ) -> "Array":
-    """``array_name`` of ``x1`` and ``x2``, through ``Array._scalar_op``
-    with the scalar op ``scalar_name``. ``x1`` is ingested when neither
+    """``array_op`` of ``x1`` and ``x2``, through ``Array._scalar_op``
+    with the scalar op ``scalar_op``. ``x1`` is ingested when neither
     is an Array. A constant first is the scalar op's ``reverse`` when the
     op has one; the other ops are commutative."""
     if isinstance(x1, Array):
-        return x1._scalar_op(scalar_name, array_name, x2, dtype=dtype)
+        return x1._scalar_op(scalar_op, array_op, x2, dtype=dtype)
     if isinstance(x2, Array):
-        reverse = any(
-            item["key"] == "reverse" for item in catalog_op(scalar_name).attr_specs
-        )
-        return x2._scalar_op(scalar_name, array_name, x1, reverse=reverse, dtype=dtype)
-    return Array(np.asarray(x1))._scalar_op(scalar_name, array_name, x2, dtype=dtype)
+        reverse = any(item["key"] == "reverse" for item in scalar_op.attr_specs)
+        return x2._scalar_op(scalar_op, array_op, x1, reverse=reverse, dtype=dtype)
+    return Array(np.asarray(x1))._scalar_op(scalar_op, array_op, x2, dtype=dtype)
 
 
 def add(
@@ -367,7 +366,7 @@ def add(
 ) -> "Array":
     """NumPy's ``add``: ``x1 + x2``, broadcast. Integer results saturate,
     where NumPy's wrap. ``dtype`` is the result dtype, as in NumPy."""
-    return _arithmetic_function("add_scalar", "add", x1, x2, dtype)
+    return _arithmetic_function(catalog.add_scalar, catalog.add, x1, x2, dtype)
 
 
 def subtract(
@@ -376,7 +375,7 @@ def subtract(
     """NumPy's ``subtract``: ``x1 - x2``, broadcast. Integer results
     saturate, where NumPy's wrap. ``dtype`` is the result dtype, as in
     NumPy."""
-    return _arithmetic_function("sub_scalar", "subtract", x1, x2, dtype)
+    return _arithmetic_function(catalog.sub_scalar, catalog.subtract, x1, x2, dtype)
 
 
 def multiply(
@@ -385,58 +384,58 @@ def multiply(
     """NumPy's ``multiply``: ``x1 * x2``, broadcast. Integer results
     saturate, where NumPy's wrap. ``dtype`` is the result dtype, as in
     NumPy."""
-    return _arithmetic_function("mul_scalar", "multiply", x1, x2, dtype)
+    return _arithmetic_function(catalog.mul_scalar, catalog.multiply, x1, x2, dtype)
 
 
 def logical_and(x1: ArrayLike, x2: ArrayLike) -> "Array":
     """NumPy's ``logical_and``. Nonzero is true, including NaN and inf.
     ``+0`` and ``-0`` are false. The result is bool."""
-    return _logical_binary("logical_and", x1, x2)
+    return _logical_binary(catalog.logical_and, x1, x2)
 
 
 def logical_or(x1: ArrayLike, x2: ArrayLike) -> "Array":
     """NumPy's ``logical_or``. Nonzero is true, including NaN and inf.
     ``+0`` and ``-0`` are false. The result is bool."""
-    return _logical_binary("logical_or", x1, x2)
+    return _logical_binary(catalog.logical_or, x1, x2)
 
 
 def logical_xor(x1: ArrayLike, x2: ArrayLike) -> "Array":
     """NumPy's ``logical_xor``. Nonzero is true, including NaN and inf.
     ``+0`` and ``-0`` are false. The result is bool."""
-    return _logical_binary("logical_xor", x1, x2)
+    return _logical_binary(catalog.logical_xor, x1, x2)
 
 
 def logical_not(x: ArrayLike) -> "Array":
     """NumPy's ``logical_not``. Nonzero is false, including NaN and inf.
     ``+0`` and ``-0`` are true. The result is bool."""
-    return op("logical_not", _logical_operand(x))
+    return emit(catalog.logical_not, _logical_operand(x))
 
 
 def bitwise_and(x1: ArrayLike | int, x2: ArrayLike | int) -> "Array":
     """NumPy's ``bitwise_and``. The result has the promoted integer dtype.
     A bool stays bool. A bool mixed with an integer is 0 or 1 in that
     integer dtype."""
-    return _bitwise_binary("bitwise_and", np.bitwise_and, x1, x2)
+    return _bitwise_binary(catalog.bitwise_and, np.bitwise_and, x1, x2)
 
 
 def bitwise_or(x1: ArrayLike | int, x2: ArrayLike | int) -> "Array":
     """NumPy's ``bitwise_or``. The result has the promoted integer dtype.
     A bool stays bool. A bool mixed with an integer is 0 or 1 in that
     integer dtype."""
-    return _bitwise_binary("bitwise_or", np.bitwise_or, x1, x2)
+    return _bitwise_binary(catalog.bitwise_or, np.bitwise_or, x1, x2)
 
 
 def bitwise_xor(x1: ArrayLike | int, x2: ArrayLike | int) -> "Array":
     """NumPy's ``bitwise_xor``. The result has the promoted integer dtype.
     A bool stays bool. A bool mixed with an integer is 0 or 1 in that
     integer dtype."""
-    return _bitwise_binary("bitwise_xor", np.bitwise_xor, x1, x2)
+    return _bitwise_binary(catalog.bitwise_xor, np.bitwise_xor, x1, x2)
 
 
 def bitwise_not(x: ArrayLike) -> "Array":
     """NumPy's ``bitwise_not``. An integer complements every bit. A bool
     exchanges 0 and 1. ``invert`` and ``bitwise_invert`` are this function."""
-    return _bitwise_unary("bitwise_not", np.bitwise_not, x)
+    return _bitwise_unary(catalog.bitwise_not, np.bitwise_not, x)
 
 
 invert = bitwise_not
@@ -447,14 +446,14 @@ def left_shift(x1: ArrayLike | int, x2: ArrayLike | int) -> "Array":
     """NumPy's ``left_shift``. Bits that leave the dtype are discarded. A
     count at or past the width stores 0. ``bitwise_left_shift`` is this
     function."""
-    return _bitwise_binary("left_shift", np.left_shift, x1, x2)
+    return _bitwise_binary(catalog.left_shift, np.left_shift, x1, x2)
 
 
 def right_shift(x1: ArrayLike | int, x2: ArrayLike | int) -> "Array":
     """NumPy's ``right_shift``. Bits that leave the dtype are discarded. A
     count at or past the width stores 0. ``bitwise_right_shift`` is this
     function."""
-    return _bitwise_binary("right_shift", np.right_shift, x1, x2)
+    return _bitwise_binary(catalog.right_shift, np.right_shift, x1, x2)
 
 
 bitwise_left_shift = left_shift
@@ -464,7 +463,7 @@ bitwise_right_shift = right_shift
 def bitwise_count(x: ArrayLike) -> "Array":
     """NumPy's ``bitwise_count``. The number of set bits in each sample,
     written as uint8."""
-    return _bitwise_unary("bitwise_count", np.bitwise_count, x)
+    return _bitwise_unary(catalog.bitwise_count, np.bitwise_count, x)
 
 
 def square(x: ArrayLike) -> "Array":
@@ -478,7 +477,7 @@ def divide(
 ) -> "Array":
     """NumPy's ``divide``: ``x1 / x2``, broadcast. Integer inputs give
     float32. ``dtype`` is the result dtype, as in NumPy."""
-    return _arithmetic_function("div_scalar", "divide", x1, x2, dtype)
+    return _arithmetic_function(catalog.div_scalar, catalog.divide, x1, x2, dtype)
 
 
 def floor_divide(
@@ -489,45 +488,47 @@ def floor_divide(
     division by zero is 0. A Python float beside an integer array is
     float32, where NumPy gives float64. ``dtype`` is the result dtype, as
     in NumPy."""
-    return _arithmetic_function("floor_div_scalar", "floor_divide", x1, x2, dtype)
+    return _arithmetic_function(
+        catalog.floor_div_scalar, catalog.floor_divide, x1, x2, dtype
+    )
 
 
 def sqrt(x: ArrayLike) -> "Array":
     """NumPy's ``sqrt``. A negative float is NaN. A bool or uint8 input
     gives float16, and a uint16 input gives float32."""
-    return _float_unary("sqrt", x)
+    return _float_unary(catalog.sqrt, x)
 
 
 def cbrt(x: ArrayLike) -> "Array":
     """NumPy's ``cbrt``, the cube root. A negative sample keeps its sign,
     so ``cbrt(-8)`` is -2, and ``-0`` stays ``-0``. A bool or uint8 input
     gives float16, and a uint16 input gives float32."""
-    return _float_unary("cbrt", x)
+    return _float_unary(catalog.cbrt, x)
 
 
 def sin(x: ArrayLike) -> "Array":
     """NumPy's ``sin``, with the angle in radians. A bool or uint8 input
     gives float16, and a uint16 input gives float32."""
-    return _float_unary("sin", x)
+    return _float_unary(catalog.sin, x)
 
 
 def cos(x: ArrayLike) -> "Array":
     """NumPy's ``cos``, with the angle in radians. A bool or uint8 input
     gives float16, and a uint16 input gives float32."""
-    return _float_unary("cos", x)
+    return _float_unary(catalog.cos, x)
 
 
 def tan(x: ArrayLike) -> "Array":
     """NumPy's ``tan``, with the angle in radians. A bool or uint8 input
     gives float16, and a uint16 input gives float32."""
-    return _float_unary("tan", x)
+    return _float_unary(catalog.tan, x)
 
 
 def arcsin(x: ArrayLike) -> "Array":
     """NumPy's ``arcsin`` and ``asin``, in radians in ``[-pi/2, pi/2]``.
     A sample outside ``[-1, 1]`` is NaN. A bool or uint8 input gives
     float16, and a uint16 input gives float32."""
-    return _float_unary("arcsin", x)
+    return _float_unary(catalog.arcsin, x)
 
 
 asin = arcsin
@@ -537,7 +538,7 @@ def arccos(x: ArrayLike) -> "Array":
     """NumPy's ``arccos`` and ``acos``, in radians in ``[0, pi]``. A
     sample outside ``[-1, 1]`` is NaN. A bool or uint8 input gives
     float16, and a uint16 input gives float32."""
-    return _float_unary("arccos", x)
+    return _float_unary(catalog.arccos, x)
 
 
 acos = arccos
@@ -546,7 +547,7 @@ acos = arccos
 def arctan(x: ArrayLike) -> "Array":
     """NumPy's ``arctan`` and ``atan``, in radians in ``[-pi/2, pi/2]``.
     A bool or uint8 input gives float16, and a uint16 input gives float32."""
-    return _float_unary("arctan", x)
+    return _float_unary(catalog.arctan, x)
 
 
 atan = arctan
@@ -556,49 +557,49 @@ def exp(x: ArrayLike) -> "Array":
     """NumPy's ``exp``. ``+inf`` gives inf, ``-inf`` gives 0, and a NaN
     stays NaN. A bool or uint8 input gives float16, and a uint16 input
     gives float32."""
-    return _float_unary("exp", x)
+    return _float_unary(catalog.exp, x)
 
 
 def exp2(x: ArrayLike) -> "Array":
     """NumPy's ``exp2``. An integer sample is that power of two, until it
     overflows. A bool or uint8 input gives float16, and a uint16 input
     gives float32."""
-    return _float_unary("exp2", x)
+    return _float_unary(catalog.exp2, x)
 
 
 def expm1(x: ArrayLike) -> "Array":
     """NumPy's ``expm1``: ``exp(x) - 1``, accurate for a small ``x``.
     ``-inf`` gives -1. A bool or uint8 input gives float16, and a uint16
     input gives float32."""
-    return _float_unary("expm1", x)
+    return _float_unary(catalog.expm1, x)
 
 
 def log(x: ArrayLike) -> "Array":
     """NumPy's ``log``, the natural logarithm. A negative sample is NaN,
     and 0 gives ``-inf``. A bool or uint8 input gives float16, and a
     uint16 input gives float32."""
-    return _float_unary("log", x)
+    return _float_unary(catalog.log, x)
 
 
 def log2(x: ArrayLike) -> "Array":
     """NumPy's ``log2``. A positive power of two is that integer. A
     negative sample is NaN, and 0 gives ``-inf``. A bool or uint8 input
     gives float16, and a uint16 input gives float32."""
-    return _float_unary("log2", x)
+    return _float_unary(catalog.log2, x)
 
 
 def log10(x: ArrayLike) -> "Array":
     """NumPy's ``log10``. A negative sample is NaN, and 0 gives ``-inf``.
     A bool or uint8 input gives float16, and a uint16 input gives
     float32."""
-    return _float_unary("log10", x)
+    return _float_unary(catalog.log10, x)
 
 
 def log1p(x: ArrayLike) -> "Array":
     """NumPy's ``log1p``: ``log(1 + x)``, accurate for a small ``x``.
     ``-1`` gives ``-inf``, and a sample below ``-1`` is NaN. A bool or
     uint8 input gives float16, and a uint16 input gives float32."""
-    return _float_unary("log1p", x)
+    return _float_unary(catalog.log1p, x)
 
 
 def arctan2(x1: ArithmeticOperand, x2: ArithmeticOperand) -> "Array":
@@ -615,7 +616,7 @@ def arctan2(x1: ArithmeticOperand, x2: ArithmeticOperand) -> "Array":
     first, second = _broadcast_pair(
         "arctan2", _operand_array(x1, stored), _operand_array(x2, stored)
     )
-    return op("arctan2", first, second)
+    return emit(catalog.arctan2, first, second)
 
 
 atan2 = arctan2
@@ -624,27 +625,27 @@ atan2 = arctan2
 def ceil(x: ArrayLike) -> "Array":
     """NumPy's ``ceil``. Each sample rounds toward positive infinity. The
     result has ``x``'s dtype. A bool or integer array is returned unchanged."""
-    return _copy_integral_unary("ceil", x)
+    return _copy_integral_unary(catalog.ceil, x)
 
 
 def floor(x: ArrayLike) -> "Array":
     """NumPy's ``floor``. Each sample rounds toward negative infinity. The
     result has ``x``'s dtype. A bool or integer array is returned unchanged."""
-    return _copy_integral_unary("floor", x)
+    return _copy_integral_unary(catalog.floor, x)
 
 
 def trunc(x: ArrayLike) -> "Array":
     """NumPy's ``trunc``. Each sample rounds toward zero. The result has
     ``x``'s dtype. A bool or integer array is returned unchanged, and
     ``trunc(-0)`` stays ``-0``."""
-    return _copy_integral_unary("trunc", x)
+    return _copy_integral_unary(catalog.trunc, x)
 
 
 def abs(x: ArrayLike) -> "Array":
     """NumPy's ``abs``. The result has ``x``'s dtype. A bool or integer
     array is returned unchanged. ``-0`` becomes ``+0``, and a NaN stays
     a NaN."""
-    return _copy_integral_unary("abs", x)
+    return _copy_integral_unary(catalog.abs, x)
 
 
 absolute = abs
@@ -662,7 +663,7 @@ def negative(x: ArrayLike) -> "Array":
             "boolean negative, the `-` operator, is not supported, use "
             "the `~` operator or the logical_not function instead"
         )
-    return op("negative", x)
+    return emit(catalog.negative, x)
 
 
 def minimum(
@@ -676,7 +677,7 @@ def minimum(
     NumPy gives float64. A Python integer that does not fit an unsigned
     array raises ``OverflowError``. ``dtype`` is the result dtype, as in
     NumPy."""
-    return _arithmetic_function("minimum_scalar", "minimum", x1, x2, dtype)
+    return _arithmetic_function(catalog.minimum_scalar, catalog.minimum, x1, x2, dtype)
 
 
 def maximum(
@@ -690,7 +691,7 @@ def maximum(
     NumPy gives float64. A Python integer that does not fit an unsigned
     array raises ``OverflowError``. ``dtype`` is the result dtype, as in
     NumPy."""
-    return _arithmetic_function("maximum_scalar", "maximum", x1, x2, dtype)
+    return _arithmetic_function(catalog.maximum_scalar, catalog.maximum, x1, x2, dtype)
 
 
 _MISSING = object()
@@ -753,7 +754,7 @@ def rint(x: ArrayLike) -> "Array":
     """NumPy's ``rint``. Each sample rounds to the nearest integer, and a
     half rounds to the even integer. A float keeps its dtype. A bool or
     uint8 input gives float16, and a uint16 input gives float32."""
-    return _float_unary("rint", x)
+    return _float_unary(catalog.rint, x)
 
 
 def round(x: ArrayLike, decimals: int = 0) -> "Array":
@@ -773,7 +774,7 @@ def round(x: ArrayLike, decimals: int = 0) -> "Array":
         return x
     if decimals == 0:
         return rint(x)
-    return op("round", x, decimals=decimals)
+    return emit(catalog.round, x, decimals=decimals)
 
 
 def hypot(
@@ -785,12 +786,12 @@ def hypot(
     dtype, as in NumPy, with a constant cast to it as NumPy casts it."""
     requested = None
     if dtype is not None:
-        requested = _requested_dtype("hypot", x1, x2, dtype)
+        requested = _requested_dtype(catalog.hypot, x1, x2, dtype)
     if not isinstance(x1, Array):
         x1 = _logical_operand(np.asarray(x1, dtype=requested))
     if not isinstance(x2, Array):
         x2 = _logical_operand(np.asarray(x2, dtype=requested))
-    return _elementwise("hypot", x1, x2, requested)
+    return _elementwise(catalog.hypot, x1, x2, requested)
 
 
 def power(
@@ -818,7 +819,7 @@ def power(
     first, second = _broadcast_pair(
         "power", _operand_array(base, dtype), _operand_array(exponent, dtype)
     )
-    return op("power", first, second, fast=bool(fast))
+    return emit(catalog.power, first, second, fast=bool(fast))
 
 
 pow = power
@@ -947,8 +948,8 @@ def _matmul_array_first(array: "Array", matrix: np.ndarray) -> "Array":
     attrs: dict[str, Any] = {}
     if dtype != array.dtype:
         attrs["dtype"] = dtype.name
-    out = op(
-        "matmul",
+    out = emit(
+        catalog.matmul,
         pixels,
         matrix=[float(value) for value in matrix.reshape(-1)],
         columns=columns,
@@ -1005,7 +1006,7 @@ def _matmul_matrix_first(matrix: np.ndarray, array: "Array") -> "Array":
 
 def _color_model_name(value: Any, key: str) -> str:
     """``value`` as the ``key`` model name, or the catalog's rejection."""
-    specs = catalog_op("convert_colormodel").attr_specs
+    specs = catalog.convert_colormodel.attr_specs
     allowed = next(spec["values"] for spec in specs if spec["key"] == key)
     if not isinstance(value, str):
         raise TypeError(f"attr {key!r} must be a str")
@@ -1058,7 +1059,9 @@ def convert_colormodel(src: ArrayLike, src_model: str, dst_model: str) -> "Array
         and array.meta.channels == 3
     ):
         array = moveaxis(array, 0, -1)
-    return op("convert_colormodel", array, src_model=src_name, dst_model=dst_name)
+    return emit(
+        catalog.convert_colormodel, array, src_model=src_name, dst_model=dst_name
+    )
 
 
 def _engine_readable(meta: ArrayMeta) -> bool:
@@ -1077,16 +1080,17 @@ def _engine_readable(meta: ArrayMeta) -> bool:
     return axis == 3
 
 
-def _same_shape_binary(name: str, left: "Array", right: "Array") -> Optional["Array"]:
-    """``name`` when ``left`` and ``right`` share a shape, a dtype, and a
+def _same_shape_binary(
+    spec: CatalogOp, left: "Array", right: "Array"
+) -> Optional["Array"]:
+    """``spec`` when ``left`` and ``right`` share a shape, a dtype, and a
     layout the engine reads, and the op writes ``left``'s meta.
 
     ``None`` otherwise, so the caller keeps the general path: a broadcast,
     a dtype promotion, a bool, an empty array, or a layout the engine does
     not read.
     """
-    engine_op = catalog_op(name)
-    if engine_op is None or not engine_op.writes_input_meta():
+    if not spec.writes_input_meta():
         return None
     meta = left._meta
     other = right._meta
@@ -1102,7 +1106,7 @@ def _same_shape_binary(name: str, left: "Array", right: "Array") -> Optional["Ar
         return None
     return Array(
         _meta=meta,
-        _node=OpNode(engine_op.meta.op, (left, right), None, meta),
+        _node=OpNode(spec.meta.op, (left, right), None, meta),
     )
 
 
@@ -1200,19 +1204,19 @@ def _operand_array(value: Any, dtype: np.dtype) -> "Array":
     return _logical_operand(value).astype(dtype)
 
 
-def _float_unary(name: str, x: ArrayLike) -> "Array":
+def _float_unary(spec: CatalogOp, x: ArrayLike) -> "Array":
     if not isinstance(x, Array):
         x = Array(np.asarray(x))
-    return op(name, x)
+    return emit(spec, x)
 
 
-def _copy_integral_unary(name: str, x: ArrayLike) -> "Array":
-    """``name`` of ``x``. A bool or integer array is returned unchanged."""
+def _copy_integral_unary(spec: CatalogOp, x: ArrayLike) -> "Array":
+    """``spec`` of ``x``. A bool or integer array is returned unchanged."""
     if not isinstance(x, Array):
         x = Array(np.asarray(x))
     if x.dtype.kind != "f":
         return x
-    return op(name, x)
+    return emit(spec, x)
 
 
 def _arctan2_dtype(x1: Any, x2: Any) -> np.dtype:
@@ -1241,8 +1245,8 @@ def _arctan2_dtype(x1: Any, x2: Any) -> np.dtype:
     return dtype
 
 
-def _bitwise_binary(name: str, ufunc: Any, x1: Any, x2: Any) -> "Array":
-    """``name`` of ``x1`` and ``x2`` when the result is bool, uint8, or uint16.
+def _bitwise_binary(spec: CatalogOp, ufunc: Any, x1: Any, x2: Any) -> "Array":
+    """``spec`` of ``x1`` and ``x2`` when the result is bool, uint8, or uint16.
 
     A shift stores uint8 or uint16. A result NumPy types as a signed
     integer or a float is ``NotImplementedError``. A float operand raises
@@ -1263,16 +1267,16 @@ def _bitwise_binary(name: str, ufunc: Any, x1: Any, x2: Any) -> "Array":
         limit = "mufusion stores bool, uint8, and uint16"
     if not stored:
         raise NotImplementedError(
-            f"{name} result dtype {result.name} is not supported; {limit}"
+            f"{spec.meta.name} result dtype {result.name} is not supported; {limit}"
         )
     first, second = _broadcast_pair(
-        name, _operand_array(x1, result), _operand_array(x2, result)
+        spec.meta.name, _operand_array(x1, result), _operand_array(x2, result)
     )
-    return op(name, first, second)
+    return emit(spec, first, second)
 
 
-def _bitwise_unary(name: str, ufunc: Any, x: Any) -> "Array":
-    """``name`` of ``x`` when ``x`` is bool, uint8, or uint16.
+def _bitwise_unary(spec: CatalogOp, ufunc: Any, x: Any) -> "Array":
+    """``spec`` of ``x`` when ``x`` is bool, uint8, or uint16.
 
     A float raises ``TypeError``, NumPy's own. ``bitwise_count`` writes uint8.
     """
@@ -1284,14 +1288,14 @@ def _bitwise_unary(name: str, ufunc: Any, x: Any) -> "Array":
         np.dtype(np.uint16),
     ):
         raise NotImplementedError(
-            f"{name} of {dtype.name} is not supported; "
+            f"{spec.meta.name} of {dtype.name} is not supported; "
             "mufusion stores bool, uint8, and uint16"
         )
-    return op(name, _logical_operand(x))
+    return emit(spec, _logical_operand(x))
 
 
-def _logical_binary(name: str, x1: Any, x2: Any) -> "Array":
-    """``name`` of ``x1`` and ``x2``. The result is bool.
+def _logical_binary(spec: CatalogOp, x1: Any, x2: Any) -> "Array":
+    """``spec`` of ``x1`` and ``x2``. The result is bool.
 
     An Array is read at its own dtype, where a nonzero test gives NumPy's
     answer. A constant is made bool by NumPy.
@@ -1300,8 +1304,8 @@ def _logical_binary(name: str, x1: Any, x2: Any) -> "Array":
         x if isinstance(x, Array) else _logical_operand(np.logical_or(x, False))
         for x in (x1, x2)
     )
-    first, second = _broadcast_pair(name, first, second)
-    return op(name, first, second)
+    first, second = _broadcast_pair(spec.meta.name, first, second)
+    return emit(spec, first, second)
 
 
 def _broadcast_pair(
@@ -1334,9 +1338,9 @@ def _broadcast_pair(
     return first, second
 
 
-def _requested_dtype(name: str, x1: Any, x2: Any, dtype: DTypeLike) -> np.dtype:
-    """The dtype NumPy's ``name`` writes for ``x1`` and ``x2`` with
-    ``dtype=dtype``, with float32 for float64.
+def _requested_dtype(spec: CatalogOp, x1: Any, x2: Any, dtype: DTypeLike) -> np.dtype:
+    """The dtype NumPy's function of ``spec``'s name writes for ``x1`` and
+    ``x2`` with ``dtype=dtype``, with float32 for float64.
 
     NumPy's ufunc runs on zero-dimensional stand-ins, so NumPy raises its
     own errors, such as for an operand it may not cast to ``dtype``. A
@@ -1344,6 +1348,7 @@ def _requested_dtype(name: str, x1: Any, x2: Any, dtype: DTypeLike) -> np.dtype:
     not all hold, is ``NotImplementedError``: the engine casts an array
     only to a dtype that holds it.
     """
+    name = spec.meta.name
     stand_ins = []
     for x in (x1, x2):
         if isinstance(x, Array):
@@ -1375,9 +1380,9 @@ def _requested_dtype(name: str, x1: Any, x2: Any, dtype: DTypeLike) -> np.dtype:
 
 
 def _elementwise(
-    name: str, first: "Array", second: "Array", dtype: Optional[np.dtype] = None
+    spec: CatalogOp, first: "Array", second: "Array", dtype: Optional[np.dtype] = None
 ) -> "Array":
-    """The op ``name`` between two arrays, with NumPy's broadcasting and
+    """The op ``spec`` between two arrays, with NumPy's broadcasting and
     dtype promotion. Integer or bool division gives float32. ``dtype``,
     from ``_requested_dtype``, is the result dtype in place of the
     promoted one.
@@ -1387,30 +1392,31 @@ def _elementwise(
     bool, and ``NotImplementedError`` for a result mu does not store,
     such as ``floor_divide``'s int8.
     """
+    name = spec.meta.name
     first, second = _broadcast_pair(name, first, second)
     if dtype is not None:
         attrs = {}
-        if dtype != out_dtype(catalog_op(name), first, None, second):
+        if dtype != out_dtype(spec, first, None, second):
             attrs["dtype"] = dtype.name
-        return op(name, first, second, **attrs)
+        return emit(spec, first, second, **attrs)
     if _is_bool(first.dtype) and _is_bool(second.dtype):
         stand_in = np.zeros((), np.bool_)
         with np.errstate(all="ignore"):
             result = getattr(np, name)(stand_in, stand_in).dtype
         if _is_bool(result):
             logical = {
-                "add": "logical_or",
-                "maximum": "logical_or",
-                "multiply": "logical_and",
-                "minimum": "logical_and",
+                Op.add: catalog.logical_or,
+                Op.maximum: catalog.logical_or,
+                Op.multiply: catalog.logical_and,
+                Op.minimum: catalog.logical_and,
             }
-            return op(logical[name], first, second)
+            return emit(logical[spec.meta.op], first, second)
         if result.kind != "f":
             raise NotImplementedError(
                 f"{name} of two bools is {result.name} in NumPy, which mufusion "
                 "does not store"
             )
-    return op(name, first, second)
+    return emit(spec, first, second)
 
 
 def _expand_pad(
@@ -1978,13 +1984,13 @@ def _permute(array: "Array", order: Tuple[int, ...]) -> "Array":
         order[meta.channel_axis] == meta.channel_axis
         and (meta.ndim < 4 or order[0] == 0)
     ):
-        return op("orientation", array, orientation=5)
+        return emit(catalog.orientation, array, orientation=5)
     if meta.ndim == 4:
         raise NotImplementedError(
             f"a permutation {list(order)} of a 4-axis stack of shape {meta.shape} that "
             "moves its frames or its channels is not supported"
         )
-    return op("transpose", array, axes=list(order))
+    return emit(catalog.transpose, array, axes=list(order))
 
 
 def transpose(a: ArrayLike, axes: Any = None) -> "Array":
@@ -2204,7 +2210,9 @@ def _emit_fill(meta: ArrayMeta, fill_value: Any) -> "Array":
     if meta.size == 0:
         _fill_samples(fill_value, meta.channels)
         return _empty_array(meta)
-    return op("fill", Array(_meta=meta), value=_fill_samples(fill_value, meta.channels))
+    return emit(
+        catalog.fill, Array(_meta=meta), value=_fill_samples(fill_value, meta.channels)
+    )
 
 
 def zeros(shape: Any, dtype: DTypeLike = np.float32) -> "Array":
@@ -2248,7 +2256,7 @@ def _emit_ramp(
     attrs: dict[str, Any] = {"along": along, "start": start, "step": step}
     if stop is not None:
         attrs["stop"] = stop
-    return op("ramp", Array(_meta=meta), **attrs)
+    return emit(catalog.ramp, Array(_meta=meta), **attrs)
 
 
 def arange(
@@ -2550,8 +2558,8 @@ def tile(array: ArrayLike, reps: Any) -> "Array":
                 frames=meta.frames * frame_reps,
             )
         )
-    return op(
-        "tile",
+    return emit(
+        catalog.tile,
         array,
         row_reps=row_reps,
         col_reps=col_reps,
@@ -2651,8 +2659,8 @@ def pad(
             int(v) for v in _expand_pad(pad_width, "pad_width", 1, nonneg=True)
         )
         consts = [float(v) for v in _expand_pad(constant_values, "constant_values", 1)]
-        return op(
-            "pad",
+        return emit(
+            catalog.pad,
             array,
             top=0,
             bottom=0,
@@ -2680,12 +2688,12 @@ def pad(
     if ndim == 4 and any(all_sides[:2]):
         attrs["frame_before"], attrs["frame_after"] = (int(v) for v in all_sides[:2])
     if fill_values is not None:
-        return op("pad", array, mode=mode, fill_values=fill_values, **attrs)
+        return emit(catalog.pad, array, mode=mode, fill_values=fill_values, **attrs)
     all_consts = _expand_pad(constant_values, "constant_values", ndim)
     consts = [float(v) for v in by_engine_side(all_consts)]
     if "frame_before" in attrs:
         consts += [float(v) for v in all_consts[:2]]
-    return op("pad", array, mode=mode, constant_values=consts, **attrs)
+    return emit(catalog.pad, array, mode=mode, constant_values=consts, **attrs)
 
 
 def repeat(a: ArrayLike, repeats: Any, axis: Optional[int] = None) -> "Array":
@@ -2714,8 +2722,8 @@ def repeat(a: ArrayLike, repeats: Any, axis: Optional[int] = None) -> "Array":
     count = int(counts[0])
     if count == 1:
         return a
-    return op(
-        "tile",
+    return emit(
+        catalog.tile,
         a,
         row_reps=1,
         col_reps=1,
@@ -2786,7 +2794,7 @@ def _take_spatial(
         col_indices = None
     if row_indices is None and col_indices is None:
         return a
-    return op("take", a, row_indices=row_indices, col_indices=col_indices)
+    return emit(catalog.take, a, row_indices=row_indices, col_indices=col_indices)
 
 
 def _resize_scales(scale: Any) -> Tuple[float, float]:
@@ -2896,8 +2904,8 @@ def resize(
             )
     # Built even for a copy, so that a copy checks its arguments as any
     # resize does.
-    resized = op(
-        "resize",
+    resized = emit(
+        catalog.resize,
         image,
         out_rows=out_rows,
         out_cols=out_cols,
@@ -3153,7 +3161,7 @@ def composite(base: ArrayLike, *placements: tuple) -> "Array":
     for key, (table, entry_sources) in tables.items():
         if entry_sources:
             attrs[key], attrs[f"{key}_source"] = table, entry_sources
-    return op("composite", base, *sources, **attrs)
+    return emit(catalog.composite, base, *sources, **attrs)
 
 
 def _image_sequence(name: str, arrays: Sequence[ArrayLike]) -> list["Array"]:
@@ -3513,14 +3521,14 @@ class Array:
 
     def _scalar_op(
         self,
-        scalar_name: str,
-        array_name: str,
+        scalar_op: CatalogOp,
+        array_op: CatalogOp,
         other: ArithmeticOperand,
         reverse: bool = False,
         dtype: DTypeLike | None = None,
     ) -> "Array":
-        """``self`` and ``other`` with the scalar op ``scalar_name``, or
-        ``array_name`` when ``other`` is an Array or a constant that is not
+        """``self`` and ``other`` with the scalar op ``scalar_op``, or
+        ``array_op`` when ``other`` is an Array or a constant that is not
         one value or one per channel. ``reverse`` puts ``other`` first.
 
         The result dtype is NumPy's, with float32 where NumPy writes
@@ -3535,23 +3543,23 @@ class Array:
         requested = None
         if dtype is not None:
             first, second = (other, self) if reverse else (self, other)
-            requested = _requested_dtype(array_name, first, second, dtype)
+            requested = _requested_dtype(array_op, first, second, dtype)
             if not isinstance(other, Array):
                 other = np.asarray(other).astype(requested)
         if isinstance(other, Array) and requested is None:
             first, second = (other, self) if reverse else (self, other)
-            built = _same_shape_binary(array_name, first, second)
+            built = _same_shape_binary(array_op, first, second)
             if built is not None:
                 return built
         if requested is None and _is_bool(self.dtype) and _operand_is_bool(other):
             other = _logical_operand(other)
             first, second = (other, self) if reverse else (self, other)
-            return _elementwise(array_name, first, second)
+            return _elementwise(array_op, first, second)
         if not isinstance(other, Array):
             const = np.asarray(other)
             if const.dtype.kind not in "biuf":
                 raise TypeError(
-                    f"{scalar_name}: expected a number, an array of numbers, or an Array, "
+                    f"{scalar_op.meta.name}: expected a number, an array of numbers, or an Array, "
                     f"got {other!r}"
                 )
             if requested is not None:
@@ -3570,14 +3578,14 @@ class Array:
                     else (stand_in, const_stand_in)
                 )
                 with np.errstate(all="ignore"):
-                    dtype = getattr(np, array_name)(*pair).dtype
+                    dtype = getattr(np, array_op.meta.name)(*pair).dtype
                 if dtype == np.float64:
                     dtype = np.dtype(np.float32)
                 try:
                     dtype = supported_dtype(dtype)
                 except ValueError:
                     raise NotImplementedError(
-                        f"{array_name} of a {self.dtype.name} array and a "
+                        f"{array_op.meta.name} of a {self.dtype.name} array and a "
                         f"{const.dtype.name} constant is {dtype.name} in NumPy, which "
                         "mufusion does not store; give the constant the array's "
                         f"dtype, such as np.asarray(values, dtype=np.{self.dtype.name}), "
@@ -3592,9 +3600,9 @@ class Array:
                 if reverse:
                     attrs["reverse"] = True
                 # The op casts the array to a wider dtype attr as it reads it.
-                if dtype != out_dtype(catalog_op(scalar_name), self, None):
+                if dtype != out_dtype(scalar_op, self, None):
                     attrs["dtype"] = dtype.name
-                return op(scalar_name, self, **attrs)
+                return emit(scalar_op, self, **attrs)
             channel_axis = (
                 self.meta.channel_axis if const.ndim == self.meta.ndim else None
             )
@@ -3603,40 +3611,44 @@ class Array:
                 channel_axis=channel_axis,
             )
         first, second = (other, self) if reverse else (self, other)
-        return _elementwise(array_name, first, second, requested)
+        return _elementwise(array_op, first, second, requested)
 
     def __neg__(self) -> "Array":
         return negative(self)
 
     def __add__(self, other: ArithmeticOperand) -> "Array":
-        return self._scalar_op("add_scalar", "add", other)
+        return self._scalar_op(catalog.add_scalar, catalog.add, other)
 
     def __radd__(self, other: ArithmeticOperand) -> "Array":
-        return self._scalar_op("add_scalar", "add", other)
+        return self._scalar_op(catalog.add_scalar, catalog.add, other)
 
     def __sub__(self, other: ArithmeticOperand) -> "Array":
-        return self._scalar_op("sub_scalar", "subtract", other)
+        return self._scalar_op(catalog.sub_scalar, catalog.subtract, other)
 
     def __rsub__(self, other: ArithmeticOperand) -> "Array":
-        return self._scalar_op("sub_scalar", "subtract", other, reverse=True)
+        return self._scalar_op(
+            catalog.sub_scalar, catalog.subtract, other, reverse=True
+        )
 
     def __mul__(self, other: ArithmeticOperand) -> "Array":
-        return self._scalar_op("mul_scalar", "multiply", other)
+        return self._scalar_op(catalog.mul_scalar, catalog.multiply, other)
 
     def __rmul__(self, other: ArithmeticOperand) -> "Array":
-        return self._scalar_op("mul_scalar", "multiply", other)
+        return self._scalar_op(catalog.mul_scalar, catalog.multiply, other)
 
     def __truediv__(self, other: ArithmeticOperand) -> "Array":
-        return self._scalar_op("div_scalar", "divide", other)
+        return self._scalar_op(catalog.div_scalar, catalog.divide, other)
 
     def __rtruediv__(self, other: ArithmeticOperand) -> "Array":
-        return self._scalar_op("div_scalar", "divide", other, reverse=True)
+        return self._scalar_op(catalog.div_scalar, catalog.divide, other, reverse=True)
 
     def __floordiv__(self, other: ArithmeticOperand) -> "Array":
-        return self._scalar_op("floor_div_scalar", "floor_divide", other)
+        return self._scalar_op(catalog.floor_div_scalar, catalog.floor_divide, other)
 
     def __rfloordiv__(self, other: ArithmeticOperand) -> "Array":
-        return self._scalar_op("floor_div_scalar", "floor_divide", other, reverse=True)
+        return self._scalar_op(
+            catalog.floor_div_scalar, catalog.floor_divide, other, reverse=True
+        )
 
     def __matmul__(self, other: ArrayLike | Sequence[Any]) -> "Array":
         return matmul(self, other)

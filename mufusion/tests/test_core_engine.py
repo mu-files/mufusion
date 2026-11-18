@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from mufusion._engines.ops import catalog_op
+from mufusion._engines import ops
 
 _TAG_SIDE = 3
 
@@ -41,8 +41,7 @@ def _graph(descs, inputs, output, nodes):
         words.extend(desc)
     words.extend(inputs)
     sides = []
-    for _node_id, op, node_inputs, node_outputs, attrs in nodes:
-        spec = catalog_op(op)
+    for _node_id, spec, node_inputs, node_outputs, attrs in nodes:
         packed = []
         for key, tag, payload in attrs:
             key_index = next(
@@ -73,8 +72,8 @@ def test_execute_graph_sub_mul():
         [0],
         2,
         [
-            (0, "sub_scalar", [0], [1], [("value", _TAG_SIDE, [1.0])]),
-            (1, "mul_scalar", [1], [2], [("value", _TAG_SIDE, [2.0])]),
+            (0, ops.sub_scalar, [0], [1], [("value", _TAG_SIDE, [1.0])]),
+            (1, ops.mul_scalar, [1], [2], [("value", _TAG_SIDE, [2.0])]),
         ],
     )
     inp = np.array([[1.0, 2.0], [3.0, 4.0]], dtype=np.float32)
@@ -106,7 +105,7 @@ def test_execute_graph_rgb_matrix_3x3_identity():
         [_desc(0, (1, 1, 3)), _desc(1, (1, 1, 3))],
         [0],
         1,
-        [(0, "rgb_matrix_3x3", [0], [1], [("matrix", _TAG_SIDE, eye)])],
+        [(0, ops.rgb_matrix_3x3, [0], [1], [("matrix", _TAG_SIDE, eye)])],
     )
     inp = np.array([[[0.25, 0.5, 0.75]]], dtype=np.float32)
     out = np.zeros_like(inp)

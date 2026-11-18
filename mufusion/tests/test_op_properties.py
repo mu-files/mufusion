@@ -7,8 +7,9 @@ import pytest
 
 import mufusion as mu
 from mufusion._array import Array
+from mufusion._engines import ops
 from mufusion._engines.build import infer_out_meta
-from mufusion._engines.ops import OPS_BY_NAME
+from mufusion._engines.ops import OPS_BY_OP
 from mufusion._engines.tools.gen_ops import (
     load_ops_yaml,
     resolve_attr_enums,
@@ -97,25 +98,27 @@ def test_gen_ops_rejects_a_repeated_yaml_key(tmp_path):
 
 
 @pytest.mark.parametrize(
-    ("name", "requires_2d", "is_cfa", "is_rgb"),
+    ("spec", "requires_2d", "is_cfa", "is_rgb"),
     [
-        ("cfa_demosaic", True, True, False),
-        ("cfa_normalize_raw", True, True, False),
-        ("rgb_normalize_raw", True, False, True),
-        ("rgb_transform", False, False, True),
-        ("warp_rectilinear", True, False, False),
-        ("apply_gain_map", True, False, False),
-        ("lut", False, False, False),
+        (ops.cfa_demosaic, True, True, False),
+        (ops.cfa_normalize_raw, True, True, False),
+        (ops.rgb_normalize_raw, True, False, True),
+        (ops.rgb_transform, False, False, True),
+        (ops.warp_rectilinear, True, False, False),
+        (ops.apply_gain_map, True, False, False),
+        (ops.lut, False, False, False),
     ],
+    ids=lambda value: value.meta.name if isinstance(value, ops.CatalogOp) else None,
 )
-def test_catalog_op_meta_reports_properties(name, requires_2d, is_cfa, is_rgb):
-    meta = OPS_BY_NAME[name].meta
+def test_catalog_op_meta_reports_properties(spec, requires_2d, is_cfa, is_rgb):
+    meta = spec.meta
     assert (meta.requires_2d, meta.is_cfa, meta.is_rgb) == (requires_2d, is_cfa, is_rgb)
 
 
 def test_every_catalog_op_follows_the_naming_rule():
-    for name, op in OPS_BY_NAME.items():
+    for op in OPS_BY_OP.values():
         meta = op.meta
+        name = meta.name
         assert meta.is_cfa == name.startswith("cfa_"), name
         assert meta.is_rgb == name.startswith("rgb_"), name
         assert not meta.is_cfa or meta.requires_2d, name
@@ -200,7 +203,7 @@ _OPS_WITH_OWN_PLACEMENT = {
 def test_only_the_listed_ops_set_their_own_placement():
     """An op added with its own output meta has to be added to the list,
     after checking that it means to change the placement."""
-    own = {name for name, op in OPS_BY_NAME.items() if op.geometry is not None}
+    own = {op.meta.name for op in OPS_BY_OP.values() if op.geometry is not None}
     assert own == _OPS_WITH_OWN_PLACEMENT
 
 
@@ -216,18 +219,17 @@ def _offset_inputs(channels):
 
 
 @pytest.mark.parametrize(
-    "name",
+    "op",
     sorted(
-        name
-        for name, op in OPS_BY_NAME.items()
-        if op.geometry is None and op.n_inputs >= 1
+        (op for op in OPS_BY_OP.values() if op.geometry is None and op.n_inputs >= 1),
+        key=lambda op: op.meta.name,
     ),
+    ids=lambda op: op.meta.name,
 )
-def test_an_op_without_its_own_placement_keeps_its_inputs(name):
+def test_an_op_without_its_own_placement_keeps_its_inputs(op):
     """The output of an op that does not move the rows and columns has its
     input's origin, canvas and ``oob_valid``, so a later op that reads
     pixel positions measures them as on the input."""
-    op = OPS_BY_NAME[name]
     channels = op.in_channels[0] or 3
     attrs = {"dest_dtype": "float32", "dtype": "float32", "columns": 3}
     for kind, x in _offset_inputs(channels).items():

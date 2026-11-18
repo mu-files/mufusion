@@ -262,12 +262,13 @@ def test_a_same_shape_sum_keeps_the_input_meta(monkeypatch):
 
 
 def test_a_same_shape_subtract_builds_the_node_directly(monkeypatch):
-    """The shape and the dtype already agree, so the op is not looked up."""
+    """The shape and the dtype already agree, so the node is built without
+    ``emit``'s general result rules."""
 
     def reject(*_args, **_kwargs):
-        raise AssertionError("same-shape subtract looked the op up")
+        raise AssertionError("same-shape subtract went through emit")
 
-    monkeypatch.setattr("mufusion._array.op", reject)
+    monkeypatch.setattr("mufusion._array.emit", reject)
     x = mu.Array(np.arange(20, dtype=np.float32).reshape(4, 5))
     y = mu.Array(np.arange(20, dtype=np.float32).reshape(4, 5) + np.float32(1))
     got = x - y

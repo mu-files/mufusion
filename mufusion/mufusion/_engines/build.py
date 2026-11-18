@@ -16,7 +16,7 @@ from typing import Any, Dict, Mapping, NamedTuple, Optional, Tuple
 
 import numpy as np
 
-from .ops import CatalogOp, Op, OpMeta, catalog_op
+from .ops import CatalogOp, Op, OpMeta
 
 
 class OpNode(NamedTuple):
@@ -1066,12 +1066,4 @@ def call_op(spec: CatalogOp, x: Any, /, *more: Any, **attrs: Any) -> Any:
             return x
         if code in (2, 3, 4) and not more:
             return _orientation_flip(spec, x, attrs)
-    return emit(spec, x, *more, **attrs)
-
-
-def op(name: str, x: Any, /, *more: Any, **attrs: Any) -> Any:
-    """Emit the catalog op ``name``."""
-    spec = catalog_op(name)
-    if spec is None:
-        raise ValueError(f"unknown engine op {name!r}")
     return emit(spec, x, *more, **attrs)

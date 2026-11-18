@@ -13,7 +13,7 @@ from ..._timing import PerfTimer
 from .. import graph as _graph_module
 from ..build import resolve_wire
 from ..graph import EngineTiming
-from ..ops import Op, catalog_op
+from ..ops import OPS_BY_OP, Op
 from . import _engine_load, binding
 
 if TYPE_CHECKING:
@@ -59,7 +59,7 @@ def _attr_parts(
         return node.wire  # type: ignore[return-value]
     if not node.attrs:
         return (), ()
-    spec = catalog_op(node.op.name)
+    spec = OPS_BY_OP.get(node.op)
     if spec is None:
         raise ValueError(f"unknown op {node.op!r}")
     resolved = resolve_wire(spec, node.inputs, node.attrs)
@@ -291,14 +291,12 @@ class CoreEngine:
     """Python adapter over the abi3 ``_core_engine`` extension (via ``_engine_load``)."""
 
     def __init__(self) -> None:
-        self._supported_ops: frozenset[str] | None = None
+        self._supported_ops: frozenset[Op] | None = None
 
     @property
-    def supported_ops(self) -> frozenset[str]:
+    def supported_ops(self) -> frozenset[Op]:
         if self._supported_ops is None:
-            from ..ops import OPS_BY_NAME
-
-            self._supported_ops = frozenset(OPS_BY_NAME)
+            self._supported_ops = frozenset(OPS_BY_OP)
         return self._supported_ops
 
     def execute(

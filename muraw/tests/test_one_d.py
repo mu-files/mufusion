@@ -8,7 +8,7 @@ import pytest
 import mufusion as mu
 from mufusion import Array, fliplr, flipud, rot90
 from mufusion._engines.build import call_op
-from mufusion._engines.ops import OPS_BY_NAME
+from mufusion._engines.ops import OPS_BY_OP
 from muraw.raw_render import _demosaic_vng_rcd_opencv
 
 V = np.arange(8, dtype=np.float32)
@@ -152,13 +152,14 @@ def test_tile_three_reps_makes_channels():
 
 
 @pytest.mark.parametrize(
-    "name",
+    "engine_op",
     sorted(
-        name for name, engine_op in OPS_BY_NAME.items() if engine_op.meta.requires_2d
+        (engine_op for engine_op in OPS_BY_OP.values() if engine_op.meta.requires_2d),
+        key=lambda engine_op: engine_op.meta.name,
     ),
+    ids=lambda engine_op: engine_op.meta.name,
 )
-def test_requires_2d_catalog_ops_raise(name):
-    engine_op = OPS_BY_NAME[name]
+def test_requires_2d_catalog_ops_raise(engine_op):
     if engine_op.n_inputs == 0:
         with pytest.raises(ValueError, match="writes a 2D array"):
             call_op(engine_op, V.shape)

@@ -13,6 +13,7 @@ import pytest
 
 import mufusion as mu
 from mufusion._array import ArrayMeta
+from mufusion._engines import ops
 from mufusion._engines.graph import OpNode, get_default_engine
 from mufusion._engines.ops import Op
 
@@ -188,7 +189,7 @@ def test_realize_into_an_empty_out_returns_it():
 def test_an_op_from_an_empty_input_to_a_full_result_raises():
     empty = mu.Array(np.zeros((0, 3), np.float32))
     with pytest.raises(NotImplementedError, match="is empty and the result"):
-        mu.op("pad", empty, top=1, bottom=1, left=0, right=0)
+        mu.emit(ops.pad, empty, top=1, bottom=1, left=0, right=0)
     with pytest.raises(NotImplementedError, match="is empty and the result"):
         mu.resize(empty, (4, 3))
 

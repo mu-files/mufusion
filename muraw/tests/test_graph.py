@@ -11,30 +11,28 @@ from conftest import generate_rgb_ramp
 import mufusion as mu
 from mufusion._array import Array, rot90, supported_dtype
 from mufusion._engines import get_default_engine, set_default_engine
+from mufusion._engines import ops as catalog
 from mufusion._engines.build import call_op, infer_out_meta
 from mufusion._engines.core import CoreEngine
 from mufusion._engines.core.engine import wire_graph
-from mufusion._engines.ops import OPS_BY_NAME, CatalogOp, Op, OpMeta
+from mufusion._engines.ops import OPS_BY_OP, CatalogOp, Op, OpMeta
 from muraw.raw_render import DemosaicAlgorithm, demosaic
 
 
 def test_catalog_engine_ops_io():
     """The catalog is data, and the public names are callables."""
-    assert "sub_scalar" in OPS_BY_NAME
-    assert "view" in OPS_BY_NAME
-    assert "pad" in OPS_BY_NAME
-    assert "orientation" in OPS_BY_NAME
-    assert "cast_dtype" in OPS_BY_NAME
+    for op in (Op.sub_scalar, Op.view, Op.pad, Op.orientation, Op.cast_dtype):
+        assert OPS_BY_OP[op].meta.op is op
     assert callable(mu.cast_dtype)
     assert callable(mu.convert_dtype)
-    spec = OPS_BY_NAME["cfa_demosaic"]
+    spec = catalog.cfa_demosaic
     assert isinstance(spec, CatalogOp)
     assert spec.in_channels == (1,)
     x = Array(np.zeros((2, 2), dtype=np.float32))
     assert infer_out_meta(spec, x, {}).channels == 3
     assert callable(mu.rgb_matrix_3x3)
     assert callable(mu.lut)
-    assert "view" in get_default_engine().supported_ops
+    assert Op.view in get_default_engine().supported_ops
 
 
 def _engine_op(in_channels: tuple, variable_input: bool = False):
@@ -89,7 +87,7 @@ def test_variable_input_op_takes_one_or_more_of_its_last_input():
 
 
 def test_op_with_no_inputs_takes_only_its_output_shape():
-    fill = OPS_BY_NAME["fill"]
+    fill = catalog.fill
     like = Array(np.zeros((2, 3), dtype=np.float32))
     with pytest.raises(ValueError, match="takes no inputs"):
         call_op(fill, (2, 3), like, value=1.0)
@@ -236,7 +234,7 @@ def test_orientation_flips_match_the_orientation_op():
     for name, array in cases.items():
         for code in (2, 3, 4):
             got = mu.orientation(array, orientation=code)
-            ref = emit(OPS_BY_NAME["orientation"], array, orientation=code)
+            ref = emit(catalog.orientation, array, orientation=code)
             assert ref._node.op is Op.orientation
             assert got.meta == ref.meta, f"{name} code {code}"
             np.testing.assert_array_equal(
@@ -633,7 +631,7 @@ class _RecordingEngine:
 
     def __init__(self) -> None:
         self.calls: List[int] = []
-        self.supported_ops = frozenset({"sub_scalar", "mul_scalar"})
+        self.supported_ops = frozenset({Op.sub_scalar, Op.mul_scalar})
 
     def execute(
         self,

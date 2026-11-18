@@ -31,7 +31,6 @@ from mufusion._engines.graph import (
     EngineTiming,
     emit,
     get_engine_timing,
-    op,
     set_default_engine,
     set_engine_timing,
 )
@@ -48,8 +47,8 @@ def _bind_catalog_op(spec):
     return _call
 
 
-for _name, _spec in _catalog.OPS_BY_NAME.items():
-    globals()[_name] = _bind_catalog_op(_spec)
+for _spec in _catalog.OPS_BY_OP.values():
+    globals()[_spec.meta.name] = _bind_catalog_op(_spec)
 
 from mufusion._array import (
     Array,
@@ -217,7 +216,6 @@ __all__ = [
     "negative",
     "ones",
     "ones_like",
-    "op",
     "pad",
     "permute_dims",
     "pow",

@@ -16,7 +16,7 @@ import numpy as np
 
 from .._array import Array, ArrayMeta, _seal_ndarray, supported_dtype
 from .._timing import PerfTimer
-from .build import OpNode, check_engine_layout, emit, op
+from .build import OpNode, check_engine_layout, emit
 from .ops import Op
 
 __all__ = [
@@ -28,7 +28,6 @@ __all__ = [
     "engine_timing",
     "get_default_engine",
     "get_engine_timing",
-    "op",
     "realize",
     "set_default_engine",
     "set_engine_timing",
@@ -75,8 +74,8 @@ class Engine(Protocol):
     """Backend that executes contiguous engine-affinity graph segments."""
 
     @property
-    def supported_ops(self) -> frozenset[str]:
-        """Op names this engine can execute."""
+    def supported_ops(self) -> frozenset[Op]:
+        """The ops this engine can execute."""
         ...
 
     def execute(
