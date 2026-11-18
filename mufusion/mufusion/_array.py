@@ -1262,67 +1262,17 @@ def _bitwise_unary(name: str, ufunc: Any, x: Any) -> "Array":
 
 
 def _logical_binary(name: str, x1: Any, x2: Any) -> "Array":
-    """``name`` of ``x1`` and ``x2``.
+    """``name`` of ``x1`` and ``x2``. The result is bool.
 
-    Both are read at the dtype ``np.result_type`` picks, so a nonzero test
-    of the stored values matches NumPy. The result is bool.
+    An Array is read at its own dtype, where a nonzero test gives NumPy's
+    answer. A constant is made bool by NumPy.
     """
-    first = _logical_operand(x1)
-    second = _logical_operand(x2)
-    dtype = supported_dtype(np.result_type(first.dtype, second.dtype))
-    first, second = _broadcast_pair(name, first.astype(dtype), second.astype(dtype))
-    return op(name, first, second)
-
-
-def _bool_arithmetic(
-    array: "Array", scalar_name: str, array_name: str, other: Any, reverse: bool
-) -> "Array":
-    """A bool and a numeric operand, promoted to that number's dtype.
-
-    ``-`` of two bools raises ``TypeError``. ``+`` and ``maximum`` of two
-    bools are ``logical_or``. ``*`` and ``minimum`` are ``logical_and``.
-    A result dtype an Array does not store is ``NotImplementedError``.
-    """
-    other_is_bool = _operand_is_bool(other)
-    self_is_bool = _is_bool(array.dtype)
-    if self_is_bool and other_is_bool:
-        if scalar_name == "sub_scalar":
-            raise TypeError(
-                "boolean subtract, the `-` operator, is not supported, use "
-                "the bitwise_xor, the `^` operator, or the logical_xor "
-                "function instead"
-            )
-        left, right = (other, array) if reverse else (array, other)
-        if scalar_name == "add_scalar":
-            return _logical_binary("logical_or", left, right)
-        if scalar_name == "mul_scalar":
-            return _logical_binary("logical_and", left, right)
-        if scalar_name == "minimum_scalar":
-            return _logical_binary("logical_and", left, right)
-        if scalar_name == "maximum_scalar":
-            return _logical_binary("logical_or", left, right)
-        raise NotImplementedError(f"{scalar_name} of two bools is not supported")
-    if self_is_bool:
-        result = np.result_type(array.dtype, np.asarray(other).dtype)
-        if not any(result == supported for supported in SUPPORTED_DTYPES) or _is_bool(
-            result
-        ):
-            raise NotImplementedError(
-                f"bool {scalar_name} {result.name} is not supported; mufusion stores "
-                "bool, uint8, uint16, float16, and float32"
-            )
-        return array.astype(result)._scalar_op(
-            scalar_name, array_name, other, reverse=reverse
-        )
-    if isinstance(other, Array):
-        first, second = (other, array) if reverse else (array, other)
-        return _elementwise(array_name, first, second)
-    return array._scalar_op(
-        scalar_name,
-        array_name,
-        np.asarray(other).astype(array.dtype),
-        reverse=reverse,
+    first, second = (
+        x if isinstance(x, Array) else _logical_operand(np.logical_or(x, False))
+        for x in (x1, x2)
     )
+    first, second = _broadcast_pair(name, first, second)
+    return op(name, first, second)
 
 
 def _broadcast_pair(
@@ -1361,9 +1311,9 @@ def _requested_dtype(name: str, x1: Any, x2: Any, dtype: DTypeLike) -> np.dtype:
 
     NumPy's ufunc runs on zero-dimensional stand-ins, so NumPy raises its
     own errors, such as for an operand it may not cast to ``dtype``. A
-    result mu does not store, a bool Array, or an Array whose values the
-    result does not all hold is ``NotImplementedError``: the engine casts
-    an array only to a dtype that holds it.
+    result mu does not store, or an Array whose values the result does
+    not all hold, is ``NotImplementedError``: the engine casts an array
+    only to a dtype that holds it.
     """
     stand_ins = []
     for x in (x1, x2):
@@ -1386,11 +1336,6 @@ def _requested_dtype(name: str, x1: Any, x2: Any, dtype: DTypeLike) -> np.dtype:
     for x in (x1, x2):
         if not isinstance(x, Array):
             continue
-        if _is_bool(x.dtype):
-            raise NotImplementedError(
-                f"{name} of a bool array with dtype= is not supported yet; cast "
-                "it first with astype"
-            )
         if not np.can_cast(x.dtype, result, "safe"):
             raise NotImplementedError(
                 f"{name} of a {x.dtype.name} array with dtype={result.name} is "
@@ -1404,8 +1349,14 @@ def _elementwise(
     name: str, first: "Array", second: "Array", dtype: Optional[np.dtype] = None
 ) -> "Array":
     """The op ``name`` between two arrays, with NumPy's broadcasting and
-    dtype promotion. Integer division gives float32. ``dtype``, from
-    ``_requested_dtype``, is the result dtype in place of the promoted one.
+    dtype promotion. Integer or bool division gives float32. ``dtype``,
+    from ``_requested_dtype``, is the result dtype in place of the
+    promoted one.
+
+    Without ``dtype``, two bools give what NumPy gives: its own
+    ``TypeError`` for ``subtract``, the logical op where NumPy writes
+    bool, and ``NotImplementedError`` for a result mu does not store,
+    such as ``floor_divide``'s int8.
     """
     first, second = _broadcast_pair(name, first, second)
     if dtype is not None:
@@ -1414,27 +1365,22 @@ def _elementwise(
             attrs["dtype"] = dtype.name
         return op(name, first, second, **attrs)
     if _is_bool(first.dtype) and _is_bool(second.dtype):
-        if name == "subtract":
-            raise TypeError(
-                "boolean subtract, the `-` operator, is not supported, use "
-                "the bitwise_xor, the `^` operator, or the logical_xor "
-                "function instead"
+        stand_in = np.zeros((), np.bool_)
+        with np.errstate(all="ignore"):
+            result = getattr(np, name)(stand_in, stand_in).dtype
+        if _is_bool(result):
+            logical = {
+                "add": "logical_or",
+                "maximum": "logical_or",
+                "multiply": "logical_and",
+                "minimum": "logical_and",
+            }
+            return op(logical[name], first, second)
+        if result.kind != "f":
+            raise NotImplementedError(
+                f"{name} of two bools is {result.name} in NumPy, which mufusion "
+                "does not store"
             )
-        if name == "add":
-            return op("logical_or", first, second)
-        if name == "multiply":
-            return op("logical_and", first, second)
-        if name == "minimum":
-            return op("logical_and", first, second)
-        if name == "maximum":
-            return op("logical_or", first, second)
-        raise NotImplementedError(f"{name} of two bools is not supported")
-    # The op reads two dtypes and writes their promotion. A bool operand is
-    # still cast to the other operand's dtype: the kernels do not read bool.
-    if _is_bool(first.dtype):
-        first = first.astype(second.dtype)
-    elif _is_bool(second.dtype):
-        second = second.astype(first.dtype)
     return op(name, first, second)
 
 
@@ -3563,9 +3509,10 @@ class Array:
             built = _same_shape_binary(array_name, first, second)
             if built is not None:
                 return built
-        if _is_bool(self.dtype) or _operand_is_bool(other):
-            return _bool_arithmetic(self, scalar_name, array_name, other, reverse)
-
+        if requested is None and _is_bool(self.dtype) and _operand_is_bool(other):
+            other = _logical_operand(other)
+            first, second = (other, self) if reverse else (self, other)
+            return _elementwise(array_name, first, second)
         if not isinstance(other, Array):
             const = np.asarray(other)
             if const.dtype.kind not in "biuf":

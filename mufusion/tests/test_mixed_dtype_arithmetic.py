@@ -1,6 +1,8 @@
-"""The arithmetic ops between two arrays of different dtypes, and between
-an integer array and a constant that makes the result wider: one node,
-NumPy's result dtype, and NumPy's values with integer results saturated."""
+"""The arithmetic ops between two arrays of different dtypes, bool among
+them, and between an integer or bool array and a constant that makes the
+result wider: one node, NumPy's result dtype, and NumPy's values with
+integer results saturated. The logical ops between two arrays of
+different dtypes: one node and NumPy's values."""
 
 from __future__ import annotations
 
@@ -12,7 +14,7 @@ import pytest
 import mufusion as mu
 from mufusion._engines.ops import Op
 
-_DTYPES = (np.uint8, np.uint16, np.float16, np.float32)
+_DTYPES = (np.uint8, np.uint16, np.float16, np.float32, np.bool_)
 _NAMES = (
     "add",
     "subtract",
@@ -28,8 +30,11 @@ _SECOND_SHAPES = ((5, 70, 3), (1, 1, 3), (5, 70, 1))
 
 
 def _values(shape, dtype, low):
-    """Whole numbers from ``low`` to 255, which every dtype holds."""
+    """Whole numbers from ``low`` to 255, which every dtype holds. A bool
+    is False at every third sample when ``low`` is 0, and True otherwise."""
     count = int(np.prod(shape))
+    if dtype is np.bool_:
+        return ((np.arange(count) % 3 != 0) | (low > 0)).reshape(shape)
     return (low + (np.arange(count) * 37) % (256 - low)).reshape(shape).astype(dtype)
 
 
@@ -55,23 +60,124 @@ def _expected(name, first, second):
 @pytest.mark.parametrize("first_dtype", _DTYPES)
 @pytest.mark.parametrize("name", _NAMES)
 def test_mixed_dtypes_match_numpy(name, first_dtype, second_dtype, second_shape):
+    """NumPy's dtype and values; NumPy's exception where NumPy raises, as
+    for subtract of two bools; and NotImplementedError where NumPy's dtype
+    is one mu does not store, as for floor_divide of two bools."""
     first = _values((5, 70, 3), first_dtype, 0)
     second = _values(second_shape, second_dtype, 1)
+    try:
+        want = _expected(name, first, second)
+    except Exception as error:
+        with pytest.raises(type(error)):
+            _apply(mu, name, mu.Array(first), mu.Array(second))
+        return
+    if want.dtype not in _MU_DTYPES:
+        with pytest.raises(NotImplementedError):
+            _apply(mu, name, mu.Array(first), mu.Array(second))
+        return
     got = _apply(mu, name, mu.Array(first), mu.Array(second))
-    want = _expected(name, first, second)
     assert got.dtype == want.dtype
     rtol = {"f2": 1e-3, "f4": 1e-6}.get(want.dtype.str[1:], 0)
     np.testing.assert_allclose(got.realize(), want, rtol=rtol, atol=0)
 
 
+@pytest.mark.parametrize("dtypes", ((np.uint8, np.float32), (np.bool_, np.uint16)))
 @pytest.mark.parametrize("name", _NAMES)
-def test_a_mixed_pair_is_one_node_on_the_arrays_given(name):
-    first = mu.Array(_values((5, 70, 3), np.uint8, 0))
-    second = mu.Array(_values((5, 70, 3), np.float32, 1))
+def test_a_mixed_pair_is_one_node_on_the_arrays_given(name, dtypes):
+    first_dtype, second_dtype = dtypes
+    first = mu.Array(_values((5, 70, 3), first_dtype, 0))
+    second = mu.Array(_values((5, 70, 3), second_dtype, 1))
     got = _apply(mu, name, first, second)
     assert got._node.op is Op[name]
     node_first, node_second = got._node.inputs
     assert node_first is first and node_second is second
+
+
+@pytest.mark.parametrize("name", ("divide", "hypot"))
+def test_two_bools_are_one_node_on_the_arrays_given(name):
+    first = mu.Array(_values((5, 70, 3), np.bool_, 0))
+    second = mu.Array(_values((5, 70, 3), np.bool_, 1))
+    got = _apply(mu, name, first, second)
+    assert got._node.op is Op[name]
+    assert got._node.inputs == (first, second)
+    assert not got._node.attrs
+
+
+def _logical_values(shape, dtype):
+    """``_values`` with zeros, and for a float also -0.0, NaN and
+    infinities, which NumPy tests as nonzero but for -0.0."""
+    values = _values(shape, dtype, 0)
+    if dtype is np.bool_:
+        return values
+    values = np.where(np.arange(values.size).reshape(shape) % 5 == 1, 0, values)
+    values = values.astype(dtype)
+    if values.dtype.kind == "f":
+        flat = values.reshape(-1)
+        flat[2::11] = -0.0
+        flat[3::13] = np.nan
+        flat[4::17] = np.inf
+        flat[5::19] = -np.inf
+    return values
+
+
+_LOGICAL_NAMES = ("logical_and", "logical_or", "logical_xor")
+
+
+def _apply_constant(lib, name, array, value, reverse):
+    """``name`` of ``array`` and the constant ``value``, with ``value``
+    first when ``reverse``."""
+    first, second = (value, array) if reverse else (array, value)
+    return _apply(lib, name, first, second)
+
+
+@pytest.mark.parametrize("second_shape", _SECOND_SHAPES)
+@pytest.mark.parametrize("second_dtype", _DTYPES)
+@pytest.mark.parametrize("first_dtype", _DTYPES)
+@pytest.mark.parametrize("name", _LOGICAL_NAMES)
+def test_a_logical_op_on_two_dtypes_matches_numpy(
+    name, first_dtype, second_dtype, second_shape
+):
+    first = _logical_values((5, 70, 3), first_dtype)
+    second = _logical_values(second_shape, second_dtype)
+    got = _apply(mu, name, mu.Array(first), mu.Array(second))
+    want = _apply(np, name, first, second)
+    assert got.dtype == want.dtype
+    np.testing.assert_array_equal(got.realize(), want)
+
+
+# Every kind of constant beside an array in a logical op.
+_LOGICAL_CONSTANTS = {
+    "python bool": False,
+    "python int": 3,
+    "python float": 0.0,
+    "nan": float("nan"),
+    "np.float64": np.float64(-0.0),
+    "np.int64": np.int64(0),
+    "0-d array": np.array(2.5),
+    "int list": [0, 2, 3],
+}
+
+
+@pytest.mark.parametrize("reverse", (False, True))
+@pytest.mark.parametrize("constant", _LOGICAL_CONSTANTS)
+@pytest.mark.parametrize("dtype", _DTYPES)
+@pytest.mark.parametrize("name", _LOGICAL_NAMES)
+def test_a_logical_op_with_a_constant_matches_numpy(name, dtype, constant, reverse):
+    array = _logical_values((5, 70, 3), dtype)
+    value = _LOGICAL_CONSTANTS[constant]
+    got = _apply_constant(mu, name, mu.Array(array), value, reverse)
+    want = _apply_constant(np, name, array, value, reverse)
+    assert got.dtype == want.dtype
+    np.testing.assert_array_equal(got.realize(), want)
+
+
+@pytest.mark.parametrize("name", _LOGICAL_NAMES)
+def test_a_logical_op_on_two_dtypes_is_one_node_on_the_arrays_given(name):
+    first = mu.Array(_logical_values((5, 70, 3), np.uint16))
+    second = mu.Array(_logical_values((5, 70, 3), np.float16))
+    got = _apply(mu, name, first, second)
+    assert got._node.op is Op[name]
+    assert got._node.inputs == (first, second)
 
 
 _OPERATORS = {

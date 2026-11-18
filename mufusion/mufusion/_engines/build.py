@@ -109,7 +109,8 @@ def resolve_wire(
 
 
 def _float_of(dtype: np.dtype) -> np.dtype:
-    """``dtype`` when it is a float, and float32 when it is an integer."""
+    """``dtype`` when it is a float, and float32 when it is an integer or
+    bool."""
     if dtype.kind == "f":
         return dtype
     return np.dtype(np.float32)
@@ -129,7 +130,7 @@ def out_dtype(
     after it.
 
     ``same`` is ``x``'s dtype. ``float_of_input`` is that dtype when it is a
-    float, and float32 when it is an integer, as NumPy's true division
+    float, and float32 when it is an integer or bool, as NumPy's true division
     writes a float. ``float_holding_input`` is the narrowest float that
     holds every value of ``x`` exactly: bool and uint8 are float16, uint16
     is float32, and a float stays itself. ``promoted`` is NumPy's
