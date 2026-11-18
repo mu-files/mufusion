@@ -12,6 +12,7 @@ import pytest
 
 import mufusion as mu
 from mufusion._array import Array
+from mufusion._engines.ops import Op
 
 _RNG = np.random.default_rng(4)
 
@@ -86,16 +87,71 @@ def test_a_view_and_a_lazy_source_match_their_pixels():
     np.testing.assert_array_equal(got, lazy)
 
 
-def test_uint8_into_float32_uses_the_pixel_scale():
-    src = np.array([[0, 51], [255, 102]], np.uint8)
-    got = Array(np.zeros((2, 2), np.float32)).composite(((0, 0), src)).realize()
-    np.testing.assert_allclose(got, src.astype(np.float32) / np.float32(255), atol=1e-6)
+_DTYPES = (np.uint8, np.uint16, np.float16, np.float32, np.bool_)
 
 
-def test_float32_into_uint8_raises():
-    base = Array(np.zeros((2, 2), np.uint8))
-    with pytest.raises(RuntimeError, match="UNSUPPORTED_DTYPE"):
-        base.composite(((0, 0), np.zeros((2, 2), np.float32))).realize()
+def _values(dtype, shape):
+    """Samples of ``dtype`` with fractions, negatives and values past the
+    smaller dtypes' ranges where ``dtype`` has them."""
+    cycle = {
+        np.bool_: [0, 1, 1],
+        np.uint8: [0, 1, 7, 200, 255],
+        np.uint16: [0, 1, 300, 40000, 65535],
+        np.float16: [0.0, -1.5, 2.75, 300.5, 60000.0, 0.25],
+        np.float32: [0.0, -1.5, 2.75, 300.5, 1e6, -7.25, 70000.0, 0.4],
+    }[dtype]
+    size = int(np.prod(shape))
+    return np.resize(np.array(cycle), size).reshape(shape).astype(dtype)
+
+
+def _saturated(base_dtype, values):
+    """``values`` as NumPy assigns them into ``base_dtype``, with a value
+    outside an integer dtype's range saturated to it rather than wrapped."""
+    if np.dtype(base_dtype).kind == "u":
+        info = np.iinfo(base_dtype)
+        values = np.clip(np.trunc(values.astype(np.float64)), info.min, info.max)
+    return values
+
+
+def _placed(base, source):
+    """``source`` written into ``base`` at rows 1.. and columns 2.."""
+    return mu.composite(base, ((1, 2), source))
+
+
+def _assigned_into(base, source):
+    """``_placed`` as a NumPy slice assignment."""
+    out = base.copy()
+    height, width = source.shape[:2]
+    out[1 : 1 + height, 2 : 2 + width] = source
+    return out
+
+
+def test_a_source_of_every_dtype_is_cast_into_every_base_dtype():
+    for base_dtype in _DTYPES:
+        for source_dtype in _DTYPES:
+            for base_shape, source_shape in (((4, 6), (2, 3)), ((4, 6, 3), (2, 3, 3))):
+                base = _values(base_dtype, base_shape)[::-1].copy()
+                source = _values(source_dtype, source_shape)
+                got = _placed(Array(base), Array(source))
+                assert got.dtype == base_dtype
+                assert got._node.op is Op.composite
+                assert got._node.inputs[1].dtype == source_dtype
+                with np.errstate(over="ignore"):  # 1e6 is inf in float16, in mu too.
+                    expected = _assigned_into(base, _saturated(base_dtype, source))
+                np.testing.assert_array_equal(
+                    got.realize(), expected, err_msg=f"{source_dtype} into {base_dtype}"
+                )
+
+
+def test_a_cast_source_matches_numpy_where_numpy_does_not_wrap():
+    """Where NumPy's assignment neither wraps nor is undefined, ``mu``
+    matches it with no saturation step in between."""
+    base = np.zeros((3, 5, 3), np.uint8)
+    source = np.array([[0.0, 1.9, 254.99], [7.5, 100.25, 3.0]], np.float32)
+    source = np.repeat(source[..., None], 3, axis=-1)
+    np.testing.assert_array_equal(
+        _placed(Array(base), Array(source)).realize(), _assigned_into(base, source)
+    )
 
 
 def test_rgb_into_rgba_leaves_alpha():

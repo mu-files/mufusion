@@ -111,14 +111,13 @@ def test_concatenate_is_a_composite_over_a_fill():
     np.testing.assert_array_equal(got._node.attrs["by_position_source"], [0, 1])
 
 
-def test_a_mixed_dtype_concatenate_casts_the_inputs_that_differ():
+def test_a_mixed_dtype_concatenate_writes_each_input_at_its_own_dtype():
     got = _concat_mixed(mu)
     assert got.dtype == np.float32
-    base, cast, same = got._node.inputs
+    base, narrow, same = got._node.inputs
     assert base._node.op is Op.fill
-    assert cast._node.op is Op.cast_dtype
-    assert cast._node.inputs[0]._node.op is Op.fill
-    assert cast._node.inputs[0].dtype == np.uint8
+    assert narrow._node.op is Op.fill
+    assert narrow.dtype == np.uint8
     assert same._node.op is Op.fill
     assert same.dtype == np.float32
     np.testing.assert_array_equal(got.realize(), _concat_mixed(np))
@@ -257,6 +256,54 @@ def test_a_mixed_dtype_row_join_matches_numpy():
     got = _concat(mu, arrays, 0)
     assert got.dtype == np.float32
     np.testing.assert_array_equal(got.realize(), _concat(np, arrays, 0))
+
+
+_DTYPES = (np.uint8, np.uint16, np.float16, np.float32, np.bool_)
+
+
+def _mixed_image(shape, dtype):
+    """Samples of ``dtype`` that the promotion of any two of ``_DTYPES``
+    holds, with fractions and values past uint8 where ``dtype`` has them."""
+    cycle = {
+        np.bool_: [0, 1, 1],
+        np.uint8: [0, 1, 7, 200, 255],
+        np.uint16: [0, 1, 300, 40000, 65535],
+        np.float16: [0.0, -1.5, 2.75, 300.5, 2048.0, 0.25],
+        np.float32: [0.0, -1.5, 2.75, 300.5, 1e6, -7.25, 0.4],
+    }[dtype]
+    return np.resize(np.array(cycle), int(np.prod(shape))).reshape(shape).astype(dtype)
+
+
+def _joins(lib, first, second):
+    """``first`` and ``second`` joined along the channels, the rows and the
+    columns, and stacked on axis 0 and on the last axis."""
+    return (
+        lib.concatenate([first, second], axis=-1),
+        lib.concatenate([first, second], axis=0),
+        lib.concatenate([first, second], axis=1),
+        lib.stack([first[..., 0], second[..., 0]], axis=0),
+        lib.stack([first[..., 0], second[..., 0]], axis=-1),
+    )
+
+
+def test_every_pair_of_dtypes_joins_as_numpy_does_in_one_composite():
+    for first_dtype in _DTYPES:
+        for second_dtype in _DTYPES:
+            first = _mixed_image((2, 3, 3), first_dtype)
+            second = _mixed_image((2, 3, 3), second_dtype)
+            got = _joins(mu, mu.Array(first), mu.Array(second))
+            expected = _joins(np, first, second)
+            for join, (result, numpy_result) in enumerate(zip(got, expected)):
+                context = f"{first_dtype} and {second_dtype}, join {join}"
+                assert result.dtype == numpy_result.dtype, context
+                assert result._node.op is Op.composite, context
+                assert all(
+                    source._node is None or source._node.op is not Op.cast_dtype
+                    for source in result._node.inputs[1:]
+                ), context
+                np.testing.assert_array_equal(
+                    result.realize(), numpy_result, err_msg=context
+                )
 
 
 def test_a_lazy_row_join_matches_numpy():

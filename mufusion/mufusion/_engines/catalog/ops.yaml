@@ -980,8 +980,14 @@ ops:
   # dest_channels: entry the dest channel of each source channel. A source
   # with no entry writes channel c to dest channel c. A repeated dest
   # channel takes the later source channel, as in NumPy. dest_frames does
-  # the same for frames. A source less precise than the base is converted
-  # to the base's dtype.
+  # the same for frames.
+  #
+  # The result has the base's dtype. Each source is cast to it, as NumPy's
+  # astype casts: a float written to an integer base is truncated toward
+  # zero, a value outside the base's range saturates to it, a bool source
+  # is 0 and 1, and a source written to a bool base is whether each value
+  # is nonzero. Values are not rescaled; uint8 200 in a float32 base is
+  # 200.0.
   - name: composite
     id: 50
     needs_frame_index: true

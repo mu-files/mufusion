@@ -3040,6 +3040,13 @@ def composite(base: ArrayLike, *placements: tuple) -> "Array":
     A source has the base's layout. A 2D source is one channel and fits
     either layout. A 3D source of the other layout raises ``ValueError``;
     transpose it first.
+
+    The result has the base's dtype, and a source of another dtype is cast
+    to it as NumPy's assignment casts: ``uint8`` 200 in a ``float32`` base
+    is 200.0, not rescaled, and a float in an integer base is truncated
+    toward zero. A value outside the base's range saturates to it, where
+    NumPy's assignment wraps or is undefined. Rescaling a source to the
+    base's range is ``mu.convert_dtype`` on the source first.
     """
     base = Array(base)
     base_chw = base.meta.channel_axis == 0
@@ -3155,8 +3162,8 @@ def _join_channels(name: str, images: Sequence["Array"], channel_axis: int) -> "
     ``channel_axis`` is the result's channel axis. A ``(N,)`` or ``(H, W)``
     image is one channel; a 3-axis image has the result's layout. The
     result is that fill: origin ``(0, 0)`` and a canvas the size of the
-    result. The dtype is NumPy's promotion, and an image of another dtype
-    is cast with ``astype``.
+    result. The dtype is NumPy's promotion, and ``composite`` casts an
+    image of another dtype to it as it writes the image.
     """
     height, width = images[0].meta.height, images[0].meta.width
     for image in images[1:]:
@@ -3166,13 +3173,12 @@ def _join_channels(name: str, images: Sequence["Array"], channel_axis: int) -> "
                 f"{name} inputs must have the same height and width, got shapes {shapes}"
             )
     dtype = supported_dtype(np.result_type(*(image.dtype for image in images)))
-    placed = [image.astype(dtype) for image in images]
     shape = [height, width]
-    shape.insert(channel_axis, sum(image.meta.channels for image in placed))
+    shape.insert(channel_axis, sum(image.meta.channels for image in images))
     base = _emit_fill(_meta_from_shape(tuple(shape), dtype, channel_axis), 0)
     start = 0
     placements = []
-    for image in placed:
+    for image in images:
         count = image.meta.channels
         placements.append(((0, 0), image, list(range(start, start + count))))
         start += count
@@ -3200,13 +3206,12 @@ def _join_rows_or_columns(name: str, images: Sequence["Array"], axis: int) -> "A
             )
     along_rows = not first.is_1d and axis == first.spatial_axes[0]
     dtype = supported_dtype(np.result_type(*(image.dtype for image in images)))
-    placed = [image.astype(dtype) for image in images]
     shape = list(first.shape)
-    shape[axis] = sum(image.shape[axis] for image in placed)
+    shape[axis] = sum(image.shape[axis] for image in images)
     base = _emit_fill(_meta_from_shape(tuple(shape), dtype, first.channel_axis), 0)
     offset = 0
     placements = []
-    for image in placed:
+    for image in images:
         if first.is_1d:
             origin: Tuple[int, ...] = (offset,)
         elif along_rows:
