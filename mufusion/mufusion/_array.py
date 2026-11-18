@@ -87,6 +87,9 @@ def _base_chain(arr: np.ndarray | None) -> list[np.ndarray]:
 
 def _seal_ndarray(arr: np.ndarray) -> np.ndarray:
     """Mark ``arr`` and every ndarray along ``.base`` read-only. Do not copy."""
+    if type(arr) is np.ndarray and arr.base is None:
+        arr.setflags(write=False)
+        return arr
     arr = np.asarray(arr)
     for current in _base_chain(arr):
         if current.flags.writeable:
@@ -3479,8 +3482,6 @@ class Array:
             # are not reshaped, because sealing must mark the caller's array.
             if meta.is_1d:
                 arr = arr.reshape(meta.buffer_shape)
-            from ._engines.graph import get_default_engine
-
             engine = get_default_engine()
             if not engine.is_bindable(arr, meta.channel_axis):
                 source = engine.bound_source(arr, meta.channel_axis)
@@ -3987,9 +3988,7 @@ class Array:
         flip of it, a shifted read). Realizing it first keeps one computed
         copy.
         """
-        from ._engines.graph import realize as run
-
-        return run(self, force_recompute=force_recompute, out=out)
+        return _realize_graph(self, force_recompute=force_recompute, out=out)
 
     def __array__(self, dtype: Any = None) -> np.ndarray:
         """NumPy array protocol: getting the array materializes the graph."""
@@ -3997,3 +3996,9 @@ class Array:
         if dtype is None:
             return arr
         return np.asarray(arr, dtype=dtype)
+
+
+# The graph module imports names from this one, so it is imported once they
+# all exist. ``mufusion/__init__.py`` imports this module first.
+from ._engines.graph import get_default_engine  # noqa: E402
+from ._engines.graph import realize as _realize_graph  # noqa: E402

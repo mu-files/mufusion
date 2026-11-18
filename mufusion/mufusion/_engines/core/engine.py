@@ -10,8 +10,9 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 import numpy as np
 
 from ..._timing import PerfTimer
+from .. import graph as _graph_module
 from ..build import resolve_wire
-from ..graph import EngineTiming, get_engine_timing
+from ..graph import EngineTiming
 from ..ops import Op, catalog_op
 from . import _engine_load, binding
 
@@ -325,7 +326,8 @@ class CoreEngine:
             graph, binds, out = packed
         # OPS detail attaches under the open graph_compute step (stack top).
         record_ops = (
-            get_engine_timing() >= EngineTiming.OPS and PerfTimer.current() is not None
+            _graph_module.engine_timing >= EngineTiming.OPS
+            and PerfTimer.current() is not None
         )
         timings = _engine_load.execute_graph(graph, binds, out, record_ops)
         if record_ops and timings:
