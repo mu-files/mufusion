@@ -108,15 +108,35 @@ def resolve_wire(
     return (tuple(ints), tuple(sides))
 
 
-def out_dtype(spec: CatalogOp, x: Any, attrs: Optional[Mapping[str, Any]]) -> np.dtype:
-    """The result dtype ``spec`` writes for ``x``.
+def _float_of(dtype: np.dtype) -> np.dtype:
+    """``dtype`` when it is a float, and float32 when it is an integer."""
+    if dtype.kind == "f":
+        return dtype
+    return np.dtype(np.float32)
+
+
+def _float_holding(dtype: np.dtype) -> np.dtype:
+    """The narrowest float that holds every value of ``dtype`` exactly."""
+    if dtype in (np.dtype(np.uint8), np.dtype(np.bool_)):
+        return np.dtype(np.float16)
+    return _float_of(dtype)
+
+
+def out_dtype(
+    spec: CatalogOp, x: Any, attrs: Optional[Mapping[str, Any]], *more: Any
+) -> np.dtype:
+    """The result dtype ``spec`` writes for ``x`` and the inputs ``more``
+    after it.
 
     ``same`` is ``x``'s dtype. ``float_of_input`` is that dtype when it is a
     float, and float32 when it is an integer, as NumPy's true division
     writes a float. ``float_holding_input`` is the narrowest float that
     holds every value of ``x`` exactly: bool and uint8 are float16, uint16
-    is float32, and a float stays itself. ``dtype:<name>`` is that dtype.
-    ``attr:<key>`` is the dtype named by that attr.
+    is float32, and a float stays itself. ``promoted`` is NumPy's
+    promotion of the dtypes of ``x`` and the next input, and
+    ``float_of_promoted`` and ``float_holding_promoted`` apply the two
+    float rules to it. ``dtype:<name>`` is that dtype. ``attr:<key>`` is
+    the dtype named by that attr.
     """
     from .._array import supported_dtype
 
@@ -124,15 +144,16 @@ def out_dtype(spec: CatalogOp, x: Any, attrs: Optional[Mapping[str, Any]]) -> np
     if rule == "same":
         return x.meta.dtype
     if rule == "float_of_input":
-        if x.meta.dtype.kind == "f":
-            return x.meta.dtype
-        return np.dtype(np.float32)
+        return _float_of(x.meta.dtype)
     if rule == "float_holding_input":
-        if x.meta.dtype in (np.dtype(np.uint8), np.dtype(np.bool_)):
-            return np.dtype(np.float16)
-        if x.meta.dtype.kind == "f":
-            return x.meta.dtype
-        return np.dtype(np.float32)
+        return _float_holding(x.meta.dtype)
+    if rule in ("promoted", "float_of_promoted", "float_holding_promoted"):
+        promoted = supported_dtype(np.result_type(x.meta.dtype, more[0].meta.dtype))
+        if rule == "float_of_promoted":
+            return _float_of(promoted)
+        if rule == "float_holding_promoted":
+            return _float_holding(promoted)
+        return promoted
     if rule.startswith("attr:"):
         key = rule[5:]
         val = None if attrs is None else attrs.get(key)
@@ -691,11 +712,11 @@ def infer_out_meta(
             if spec.geometry == "broadcast"
             else policy(x, attrs)
         )
-        dtype = out_dtype(spec, x, attrs)
+        dtype = out_dtype(spec, x, attrs, *more)
         return meta if meta.dtype == dtype else meta.copy(dtype=dtype)
     return x.meta.with_size(
         channels=out_channels(spec, x, attrs),
-        dtype=out_dtype(spec, x, attrs),
+        dtype=out_dtype(spec, x, attrs, *more),
     )
 
 
@@ -898,9 +919,9 @@ def _same_shape_result(
     for inp in inputs:
         if inp.shape != shape or inp.dtype is not dtype or not _engine_reads(inp.meta):
             return False
-    if spec.dtype == "same":
+    if spec.dtype in ("same", "promoted"):
         return True
-    return out_dtype(spec, x, None) is dtype
+    return out_dtype(spec, x, None, *inputs[1:]) is dtype
 
 
 def _channels_at(spec: CatalogOp, index: int) -> Optional[int]:

@@ -1,4 +1,4 @@
-"""Array / engines.graph tests + eager flush at python barriers."""
+"""Array / engines.graph tests."""
 
 from __future__ import annotations
 
@@ -14,7 +14,6 @@ from mufusion._engines import get_default_engine, set_default_engine
 from mufusion._engines.build import call_op, infer_out_meta
 from mufusion._engines.core import CoreEngine
 from mufusion._engines.core.engine import wire_graph
-from mufusion._engines.graph import flush
 from mufusion._engines.ops import OPS_BY_NAME, CatalogOp, Op, OpMeta
 from muraw.raw_render import DemosaicAlgorithm, demosaic
 
@@ -35,13 +34,12 @@ def test_catalog_engine_ops_io():
     assert infer_out_meta(spec, x, {}).channels == 3
     assert callable(mu.rgb_matrix_3x3)
     assert callable(mu.lut)
-    assert callable(flush)
     assert "view" in get_default_engine().supported_ops
 
 
 def _engine_op(in_channels: tuple, variable_input: bool = False):
     """An engine op with ``add``'s id and its own inputs, for building nodes
-    only."""
+    only. It has no geometry, so its result has input 0's meta."""
     spec = CatalogOp(
         meta=OpMeta(op=Op.add),
         in_channels=in_channels,
@@ -50,7 +48,7 @@ def _engine_op(in_channels: tuple, variable_input: bool = False):
         attr_specs=(),
         dtype="same",
         channels="same",
-        geometry="broadcast",
+        geometry=None,
     )
 
     def _call(x, /, *more, **attrs):
@@ -238,7 +236,7 @@ def test_orientation_flips_match_the_orientation_op():
     for name, array in cases.items():
         for code in (2, 3, 4):
             got = mu.orientation(array, orientation=code)
-            ref = emit(mu.orientation, array, orientation=code)
+            ref = emit(OPS_BY_NAME["orientation"], array, orientation=code)
             assert ref._node.op is Op.orientation
             assert got.meta == ref.meta, f"{name} code {code}"
             np.testing.assert_array_equal(

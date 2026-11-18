@@ -118,6 +118,7 @@ class CatalogOp:
     """One catalog op: counts, attrs, and the rules for its result.
 
     ``dtype`` is ``same``, ``float_of_input``, ``float_holding_input``,
+    ``promoted``, ``float_of_promoted``, ``float_holding_promoted``,
     ``dtype:<name>``, or ``attr:<key>``. ``channels`` is ``same``,
     ``n:<count>``, or ``attr:<key>``. ``geometry`` names the result-meta
     policy, or is ``None`` when the result keeps input 0's shape.
@@ -136,12 +137,13 @@ class CatalogOp:
         """True when the result of matching inputs is input 0's meta.
 
         The op has no attrs, its geometry is ``broadcast``, and its dtype
-        rule is ``same``.
+        rule is ``same`` or ``promoted``, which keep a dtype both inputs
+        have.
         """
         return (
             not self.attr_specs
             and self.geometry == "broadcast"
-            and self.dtype == "same"
+            and self.dtype in ("same", "promoted")
         )
 
 
@@ -344,7 +346,7 @@ add = CatalogOp(
     n_inputs=2,
     variable_input=False,
     attr_specs=tuple(json.loads(r"""[]""")),
-    dtype="same",
+    dtype="promoted",
     channels="same",
     geometry="broadcast",
 )
@@ -355,7 +357,7 @@ subtract = CatalogOp(
     n_inputs=2,
     variable_input=False,
     attr_specs=tuple(json.loads(r"""[]""")),
-    dtype="same",
+    dtype="promoted",
     channels="same",
     geometry="broadcast",
 )
@@ -366,7 +368,7 @@ multiply = CatalogOp(
     n_inputs=2,
     variable_input=False,
     attr_specs=tuple(json.loads(r"""[]""")),
-    dtype="same",
+    dtype="promoted",
     channels="same",
     geometry="broadcast",
 )
@@ -377,7 +379,7 @@ divide = CatalogOp(
     n_inputs=2,
     variable_input=False,
     attr_specs=tuple(json.loads(r"""[]""")),
-    dtype="float_of_input",
+    dtype="float_of_promoted",
     channels="same",
     geometry="broadcast",
 )
@@ -388,7 +390,7 @@ floor_divide = CatalogOp(
     n_inputs=2,
     variable_input=False,
     attr_specs=tuple(json.loads(r"""[]""")),
-    dtype="same",
+    dtype="promoted",
     channels="same",
     geometry="broadcast",
 )
@@ -399,7 +401,7 @@ minimum = CatalogOp(
     n_inputs=2,
     variable_input=False,
     attr_specs=tuple(json.loads(r"""[]""")),
-    dtype="same",
+    dtype="promoted",
     channels="same",
     geometry="broadcast",
 )
@@ -410,7 +412,7 @@ maximum = CatalogOp(
     n_inputs=2,
     variable_input=False,
     attr_specs=tuple(json.loads(r"""[]""")),
-    dtype="same",
+    dtype="promoted",
     channels="same",
     geometry="broadcast",
 )
@@ -792,7 +794,7 @@ hypot = CatalogOp(
     n_inputs=2,
     variable_input=False,
     attr_specs=tuple(json.loads(r"""[]""")),
-    dtype="float_of_input",
+    dtype="float_holding_promoted",
     channels="same",
     geometry="broadcast",
 )

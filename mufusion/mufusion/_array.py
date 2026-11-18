@@ -756,7 +756,8 @@ def round(x: ArrayLike, decimals: int = 0) -> "Array":
 
 def hypot(x1: ArithmeticOperand, x2: ArithmeticOperand) -> "Array":
     """NumPy's ``hypot``: ``sqrt(x1**2 + x2**2)`` without overflow, broadcast.
-    Integer inputs give float32."""
+    The result is the narrowest float that holds both inputs, as in NumPy:
+    float16 for uint8 and float32 for uint16."""
     if not isinstance(x1, Array):
         x1 = Array(np.asarray(x1))
     if not isinstance(x2, Array):
@@ -1347,15 +1348,12 @@ def _elementwise(name: str, first: "Array", second: "Array") -> "Array":
         if name == "maximum":
             return op("logical_or", first, second)
         raise NotImplementedError(f"{name} of two bools is not supported")
-    # Two arrays of one dtype need no promotion. divide's float result is
-    # the op's output dtype, not a cast of the inputs.
-    if first.dtype is second.dtype:
-        return op(name, first, second)
-    dtype = supported_dtype(np.result_type(first.dtype, second.dtype))
-    if first.dtype is not dtype:
-        first = first.astype(dtype)
-    if second.dtype is not dtype:
-        second = second.astype(dtype)
+    # The op reads two dtypes and writes their promotion. A bool operand is
+    # still cast to the other operand's dtype: the kernels do not read bool.
+    if _is_bool(first.dtype):
+        first = first.astype(second.dtype)
+    elif _is_bool(second.dtype):
+        second = second.astype(first.dtype)
     return op(name, first, second)
 
 

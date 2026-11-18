@@ -172,7 +172,13 @@ def _out_dtype_expr(out_spec: dict[str, Any]) -> str:
     dtype_spec = out_spec.get("dtype", "same")
     if dtype_spec is None or dtype_spec == "same":
         return '"same"'
-    if dtype_spec in ("float_of_input", "float_holding_input"):
+    if dtype_spec in (
+        "float_of_input",
+        "float_holding_input",
+        "promoted",
+        "float_of_promoted",
+        "float_holding_promoted",
+    ):
         return f'"{dtype_spec}"'
     if isinstance(dtype_spec, dict):
         attr_key = dtype_spec.get("from_attr")
@@ -324,6 +330,7 @@ def gen_ops_py(doc: dict[str, Any]) -> str:
         '    """One catalog op: counts, attrs, and the rules for its result.',
         "",
         "    ``dtype`` is ``same``, ``float_of_input``, ``float_holding_input``,",
+        "    ``promoted``, ``float_of_promoted``, ``float_holding_promoted``,",
         "    ``dtype:<name>``, or ``attr:<key>``. ``channels`` is ``same``,",
         "    ``n:<count>``, or ``attr:<key>``. ``geometry`` names the result-meta",
         "    policy, or is ``None`` when the result keeps input 0's shape.",
@@ -342,12 +349,13 @@ def gen_ops_py(doc: dict[str, Any]) -> str:
         '        """True when the result of matching inputs is input 0\'s meta.',
         "",
         "        The op has no attrs, its geometry is ``broadcast``, and its dtype",
-        "        rule is ``same``.",
+        "        rule is ``same`` or ``promoted``, which keep a dtype both inputs",
+        "        have.",
         '        """',
         "        return (",
         "            not self.attr_specs",
         '            and self.geometry == "broadcast"',
-        '            and self.dtype == "same"',
+        '            and self.dtype in ("same", "promoted")',
         "        )",
         "",
         "",

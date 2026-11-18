@@ -93,13 +93,13 @@ def test_hypot_broadcast_matches_numpy():
     np.testing.assert_allclose(got.realize(), want, rtol=1e-6, atol=0)
 
 
-def test_hypot_of_integers_writes_float32():
-    """Integer inputs give float32. NumPy's hypot of uint8 is float16."""
-    got = _hypot_counts(mu, np.uint8)
-    assert got.dtype == np.float32
-    np.testing.assert_allclose(
-        got.realize(), _hypot_counts(np, np.float32), rtol=1e-6, atol=0
-    )
+@pytest.mark.parametrize("dtype", [np.uint8, np.uint16])
+def test_hypot_of_integers_matches_numpy(dtype):
+    """uint8 inputs give float16 and uint16 inputs float32, as in NumPy."""
+    got = _hypot_counts(mu, dtype)
+    want = _hypot_counts(np, dtype)
+    assert got.dtype == want.dtype
+    np.testing.assert_allclose(got.realize(), want, rtol=1e-3, atol=0)
 
 
 def test_hypot_of_large_values_stays_finite():
