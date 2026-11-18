@@ -181,42 +181,37 @@ def _ordered_ops(
     """``root``'s ops in dependency order, and the pixels already computed.
 
     A source's pixels are included. An op realized earlier is included
-    too, unless ``force_recompute`` drops that cache. The walk raises
-    when an op reads itself, through any chain of inputs.
+    too, unless ``force_recompute`` drops that cache.
+
+    The graph has no cycle: an ``Array``'s inputs exist before it does,
+    and its node never changes. So the walk does not check for one.
     """
     values: Dict[int, np.ndarray] = {}
     op_arrays: List[Array] = []
     done: set[int] = set()
-    visiting: set[int] = set()
-    stack: List[Array] = [root]
+    # Each entry is an array and whether its inputs are already ordered.
+    stack: List[Tuple[Array, bool]] = [(root, False)]
     while stack:
-        current = stack[-1]
+        current, inputs_ordered = stack.pop()
         tid = id(current)
-        if tid in done:
-            stack.pop()
+        if inputs_ordered:
+            op_arrays.append(current)
+            if current._data is not None and not force_recompute:
+                values[tid] = current._data
             continue
-        if current._node is None:
+        if tid in done:
+            continue
+        done.add(tid)
+        node = current._node
+        if node is None:
             if current._data is None:
                 raise ValueError("source Array has no data")
             values[tid] = current._data
-            done.add(tid)
-            stack.pop()
             continue
-        if tid not in visiting:
-            visiting.add(tid)
-            for inp in reversed(current._node.inputs):
-                inp_id = id(inp)
-                if inp_id in visiting and inp_id not in done:
-                    raise ValueError("cycle detected in compute graph")
-                if inp_id not in done:
-                    stack.append(inp)
-            continue
-        op_arrays.append(current)
-        if current._data is not None and not force_recompute:
-            values[tid] = current._data
-        visiting.remove(tid)
-        done.add(tid)
-        stack.pop()
+        stack.append((current, True))
+        for inp in reversed(node.inputs):
+            if id(inp) not in done:
+                stack.append((inp, False))
     return values, op_arrays
 
 
