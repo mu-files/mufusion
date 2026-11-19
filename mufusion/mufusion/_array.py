@@ -2865,7 +2865,7 @@ def resize(
 
     - ``"nearest"``: the nearest source sample, the later one at a tie;
     - ``"bilinear"``: the 2 x 2 interpolant;
-    - ``"area"``: OpenCV's ``INTER_AREA``. When no axis grows, the
+    - ``"area"``: a box filter. When no axis grows, the
       average of the source pixels each output pixel covers, weighted by
       their overlap. When either axis grows, both axes take two samples:
       output index ``d`` reads source index ``s = floor(d / scale)`` and
