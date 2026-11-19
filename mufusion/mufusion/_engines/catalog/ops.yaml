@@ -1303,11 +1303,16 @@ ops:
   #             with size alone is floor((2 y + 1) in_rows /
   #             (2 out_rows)).
   #   bilinear  the 2 x 2 interpolant.
-  #   area      on an axis that shrinks, output pixel col covers source
-  #             columns [col / scale_cols, (col + 1) / scale_cols); each
-  #             source pixel contributes its overlap, and the sum is divided
-  #             by the window's length. The same for rows. On an axis that
-  #             grows it is nearest.
+  #   area      a box filter. When no axis grows, output pixel col
+  #             covers source columns [col / scale_cols, (col + 1) /
+  #             scale_cols); each source pixel contributes its overlap, and
+  #             the sum is divided by the window's length. The same for
+  #             rows. When either axis grows, both axes take two samples:
+  #             dest index d reads source index s = floor(d / scale) and
+  #             s + 1, and with f = d + 1 - (s + 1) scale the weight of
+  #             s + 1 is 0 when f <= 0 and f - floor(f) otherwise. On an
+  #             axis that grows that is the part of the output pixel that
+  #             lies in s + 1, so an integer grow repeats each sample.
   #   auto      per axis: area when the scale is below 1, bilinear when it
   #             is above 1, and a copy of the axis when it is exactly 1.
   #
