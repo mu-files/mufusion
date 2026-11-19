@@ -839,7 +839,9 @@ _MATMUL_MAX_CHANNELS = 32
 _MATMUL_SIGNATURE = "(n?,k),(k,m?)->(n?,m?)"
 
 
-def matmul(x1: ArrayLike | Sequence[Any], x2: ArrayLike | Sequence[Any]) -> "Array":
+def matmul(
+    x1: ArrayLike | Sequence[Any], x2: ArrayLike | Sequence[Any], *, fast: bool = False
+) -> "Array":
     """NumPy's ``matmul``: ``x1 @ x2``, for a per-pixel channel transform.
 
     One operand is an array whose last axis is its channels, and the other
@@ -856,11 +858,15 @@ def matmul(x1: ArrayLike | Sequence[Any], x2: ArrayLike | Sequence[Any]) -> "Arr
     integer result rounds to nearest, half away from zero, and
     saturates, where NumPy wraps. A bool array raises
     ``NotImplementedError``.
+
+    ``fast=True`` is a mu extension: the result keeps the array's dtype,
+    and the multiply may run at that depth, faster and less precise than
+    in float32.
     """
     if _matmul_array_is_second(x1, x2):
-        return _matmul_matrix_first(_matmul_constant(x1, 0), x2)
+        return _matmul_matrix_first(_matmul_constant(x1, 0), x2, fast)
     array = x1 if isinstance(x1, Array) else Array(np.asarray(x1))
-    return _matmul_array_first(array, _matmul_constant(x2, 1))
+    return _matmul_array_first(array, _matmul_constant(x2, 1), fast)
 
 
 def _is_lazy(operand: Any) -> bool:
@@ -903,8 +909,9 @@ def _matmul_constant(operand: Any, index: int) -> np.ndarray:
     return matrix
 
 
-def _matmul_array_first(array: "Array", matrix: np.ndarray) -> "Array":
-    """``array @ matrix``: each pixel's channels times ``matrix``."""
+def _matmul_array_first(array: "Array", matrix: np.ndarray, fast: bool) -> "Array":
+    """``array @ matrix``: each pixel's channels times ``matrix``. With
+    ``fast`` the result has ``array``'s dtype."""
     meta = array.meta
     input_channels = array.shape[-1]
     if matrix.shape[0] != input_channels:
@@ -920,6 +927,8 @@ def _matmul_array_first(array: "Array", matrix: np.ndarray) -> "Array":
         )
     columns = matrix.shape[1] if matrix.ndim == 2 else 1
     dtype = _matmul_result_dtype(array.dtype, matrix.dtype)
+    if fast:
+        dtype = array.dtype
     out_shape = array.shape[:-1] + ((columns,) if matrix.ndim == 2 else ())
     # A stack whose channels are summed away is (N, H, W): mono frames.
     out_channel_axis = 0 if len(out_shape) == 3 and meta.ndim == 4 else None
@@ -948,6 +957,8 @@ def _matmul_array_first(array: "Array", matrix: np.ndarray) -> "Array":
     attrs: dict[str, Any] = {}
     if dtype != array.dtype:
         attrs["dtype"] = dtype.name
+    if fast:
+        attrs["fast"] = True
     out = emit(
         catalog.matmul,
         pixels,
@@ -980,7 +991,7 @@ def _matmul_result_dtype(array_dtype: np.dtype, matrix_dtype: np.dtype) -> np.dt
         ) from None
 
 
-def _matmul_matrix_first(matrix: np.ndarray, array: "Array") -> "Array":
+def _matmul_matrix_first(matrix: np.ndarray, array: "Array", fast: bool) -> "Array":
     """``matrix @ array``. NumPy sums over ``array``'s second-to-last axis,
     which is a spatial axis unless ``array`` is 1D, so only a 1D ``array``
     is supported: ``matrix @ v`` is ``v @ matrix.T``."""
@@ -1001,7 +1012,7 @@ def _matmul_matrix_first(matrix: np.ndarray, array: "Array") -> "Array":
             f"signature {_MATMUL_SIGNATURE} (size {array.shape[0]} is different from "
             f"{matrix.shape[1]})"
         )
-    return _matmul_array_first(array, matrix.T)
+    return _matmul_array_first(array, matrix.T, fast)
 
 
 def _color_model_name(value: Any, key: str) -> str:

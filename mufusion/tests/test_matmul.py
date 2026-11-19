@@ -121,6 +121,62 @@ def test_a_bool_image_is_not_implemented() -> None:
         _times(mu, mu.Array(image), _matrix(3, 2))
 
 
+# x @ M for BT.709 RGB to YCbCr without the chroma offset.
+_YCBCR = np.array(
+    [
+        [0.2126, -0.114572, 0.5],
+        [0.7152, -0.385428, -0.454153],
+        [0.0722, 0.5, -0.045847],
+    ],
+    np.float32,
+)
+
+
+def _stored(want: np.ndarray, dtype: str) -> np.ndarray:
+    """``want`` stored in ``dtype``: an integer rounded half away from zero
+    and saturated."""
+    if dtype in ("uint8", "uint16"):
+        rounded = np.sign(want) * np.floor(np.abs(want) + 0.5)
+        return np.clip(rounded, 0, np.iinfo(dtype).max).astype(dtype)
+    return want.astype(dtype)
+
+
+@pytest.mark.parametrize(
+    ("dtype", "tolerance"),
+    [("uint8", 1), ("uint16", 10), ("float16", 1e-2), ("float32", 1e-5)],
+)
+@pytest.mark.parametrize("matrix", [_YCBCR, _YCBCR[:, :1]], ids=["3x3", "3x1"])
+def test_fast_keeps_the_image_dtype_within_its_error(
+    dtype: str, tolerance: float, matrix: np.ndarray
+) -> None:
+    image = _image(dtype, 3, shape=(7, 45))
+    got = mu.matmul(mu.Array(image), matrix, fast=True)
+    want = _stored(
+        _times(np, image.astype(np.float64), matrix.astype(np.float64)), dtype
+    )
+    assert got.dtype == np.dtype(dtype)
+    assert got.shape == want.shape
+    np.testing.assert_allclose(
+        np.asarray(got).astype(np.float64),
+        want.astype(np.float64),
+        rtol=0,
+        atol=tolerance,
+    )
+
+
+def test_fast_sends_the_flag_and_no_dtype() -> None:
+    got = mu.matmul(mu.Array(_image("uint8", 3)), _YCBCR, fast=True)
+    assert got._node.op is Op.matmul
+    assert got._node.attrs["fast"] == 1
+    assert "dtype" not in got._node.attrs
+
+
+def test_fast_on_a_bool_image_is_not_implemented() -> None:
+    image = mu.Array(_small_values("bool", (5, 9, 3)))
+    with pytest.raises(NotImplementedError, match="bool array"):
+        mu.matmul(image, _YCBCR, fast=True)
+
+
 @pytest.mark.parametrize("dtype", ["uint8", "uint16"])
 def test_float_matrix_makes_an_integer_image_float32(dtype: str) -> None:
     image = _image(dtype, 3)

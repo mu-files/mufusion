@@ -1438,6 +1438,14 @@ ops:
   # Computed in float32 and stored in the result's dtype: an integer
   # result rounds to nearest, half away from zero, and saturates, and a
   # float16 result is the float32 sum rounded to float16.
+  #
+  # fast defaults to false. fast true, when the result has the input's
+  # dtype, lets the engine multiply at the input's depth, which is faster
+  # and less precise: a uint8, uint16 or float16 result may differ from
+  # the float32 sum stored in that dtype. An integer result still
+  # saturates. How far it may differ is documented with each engine. An
+  # engine without such a multiply computes in float32. A float32 input,
+  # or a result in another dtype, is computed in float32.
   - name: matmul
     id: 63
     inputs:
@@ -1457,6 +1465,10 @@ ops:
         count: 1
       - key: dtype
         type: string
+        count: 1
+        optional: true
+      - key: fast
+        type: bool
         count: 1
         optional: true
 

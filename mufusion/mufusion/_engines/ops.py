@@ -1535,6 +1535,12 @@ matmul = CatalogOp(
     "key": "dtype",
     "optional": true,
     "type": "string"
+  },
+  {
+    "count": 1,
+    "key": "fast",
+    "optional": true,
+    "type": "bool"
   }
 ]""")
     ),
