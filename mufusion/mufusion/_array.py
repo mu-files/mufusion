@@ -2859,11 +2859,16 @@ def resize(
 
     - ``"nearest"``: the nearest source sample, the later one at a tie;
     - ``"bilinear"``: the 2 x 2 interpolant;
-    - ``"area"``: on an axis that shrinks, the average of the source
-      pixels each output pixel covers, weighted by their overlap; on an
-      axis that grows, nearest;
-    - ``"auto"``: per axis, area when it shrinks, bilinear when it grows,
-      and a copy when its scale is exactly 1.
+    - ``"area"``: a box filter. When no axis grows, the
+      average of the source pixels each output pixel covers, weighted by
+      their overlap. When either axis grows, both axes take two samples:
+      output index ``d`` reads source index ``s = floor(d / scale)`` and
+      ``s + 1``, and with ``f = d + 1 - (s + 1) * scale`` the weight of
+      ``s + 1`` is 0 when ``f <= 0`` and ``f - floor(f)`` otherwise. On an
+      axis that grows that is the part of the output pixel inside
+      ``s + 1``, so a whole-number grow repeats each sample;
+    - ``"auto"``: per axis, the area average when it shrinks, bilinear
+      when it grows, and a copy when its scale is exactly 1.
 
     When the output has the input's size and each scale is ``None`` or
     exactly 1, every interpolation gives the input, and the result is
@@ -2883,11 +2888,11 @@ def resize(
     ``INTER_NEAREST``. OpenCV reads past the edge as ``"edge"``. With
     ``fx`` and ``fy`` alone OpenCV rounds the output size to nearest and
     keeps the factors for the mapping, and with ``dsize`` set it ignores
-    them. Its ``INTER_AREA`` on a growing axis is a two-tap filter, not
-    nearest. ``"bilinear"`` with ``mode="edge"`` is ``INTER_LINEAR``.
-
-    ``area`` and ``auto`` on a shrinking axis raise
-    ``NotImplementedError`` for now.
+    them. ``"bilinear"`` with ``mode="edge"`` is ``INTER_LINEAR``. OpenCV's
+    ``INTER_AREA`` drops a part of a source pixel smaller than 1e-3 from
+    an average, which moves a float32 result by up to about 1e-3 of a
+    sample; past the edge of the image it averages only the part of the
+    window inside it.
     """
     image = Array(image)
     meta = image.meta

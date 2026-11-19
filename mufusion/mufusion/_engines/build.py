@@ -474,13 +474,7 @@ def _out_meta_take(x: Any, attrs: Dict[str, Any]) -> Any:
 
 def _out_meta_resize(x: Any, attrs: Dict[str, Any]) -> Any:
     """Geometry policy ``resize``: the rows and columns are ``out_rows`` and
-    ``out_cols``. The result is its own canvas at origin ``(0, 0)``.
-
-    The core engine runs ``nearest``, ``bilinear``, ``area`` and ``auto``
-    when no axis shrinks, and any interpolation when the scale of both
-    axes is 1. ``area`` and ``auto`` on a shrinking axis raise
-    ``NotImplementedError``.
-    """
+    ``out_cols``. The result is its own canvas at origin ``(0, 0)``."""
     out_rows = int(attrs["out_rows"])
     out_cols = int(attrs["out_cols"])
     if min(out_rows, out_cols) < 1:
@@ -495,26 +489,8 @@ def _out_meta_resize(x: Any, attrs: Dict[str, Any]) -> Any:
         canvas=(0, 0, out_cols, out_rows),
     )
     _raise_if_empty_grows("resize", x, result)
-    # A zero row or column count that did not grow leaves an empty result,
-    # which is never sent to the engine, so the scale below is not needed.
-    if x.meta.height == 0 or x.meta.width == 0:
-        return result
-    scale_rows = attrs.get("scale_rows")
-    scale_cols = attrs.get("scale_cols")
-    if (scale_rows is None) != (scale_cols is None):
+    if (attrs.get("scale_rows") is None) != (attrs.get("scale_cols") is None):
         raise ValueError("resize: set both scale_rows and scale_cols, or neither")
-    if scale_rows is None:
-        scales = (out_rows / x.meta.height, out_cols / x.meta.width)
-    else:
-        scales = (float(scale_rows), float(scale_cols))
-    interpolation = attrs.get("interpolation", "auto")
-    for axis, scale in zip(("rows", "columns"), scales):
-        if interpolation in ("area", "auto") and scale < 1:
-            raise NotImplementedError(
-                f"resize: interpolation {interpolation!r} at a scale of {scale:g} "
-                f"on the {axis} is not supported yet; interpolation='bilinear' "
-                "or 'nearest' is"
-            )
     return result
 
 
