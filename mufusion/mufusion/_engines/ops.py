@@ -1541,6 +1541,12 @@ matmul = CatalogOp(
     "key": "fast",
     "optional": true,
     "type": "bool"
+  },
+  {
+    "count": 0,
+    "key": "offset",
+    "optional": true,
+    "type": "f32_array"
   }
 ]""")
     ),

@@ -1439,6 +1439,11 @@ ops:
   # result rounds to nearest, half away from zero, and saturates, and a
   # float16 result is the float32 sum rounded to float16.
   #
+  # offset, when set, has one value per output channel, `columns` in all,
+  # added to that channel's sum before it is rounded and stored, so a sum
+  # that is negative before the offset is not saturated to 0 first. Unset,
+  # the offset is zero.
+  #
   # fast defaults to false. fast true, when the result has the input's
   # dtype, lets the engine multiply at the input's depth, which is faster
   # and less precise: a uint8, uint16 or float16 result may differ from
@@ -1470,6 +1475,10 @@ ops:
       - key: fast
         type: bool
         count: 1
+        optional: true
+      - key: offset
+        type: f32_array
+        count: 0  # columns
         optional: true
 
   # Convert between the color models named by src_model and dst_model.
