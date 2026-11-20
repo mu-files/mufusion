@@ -21,8 +21,8 @@ from __future__ import annotations
 
 # The array loads first: it holds the dtypes and reads the catalog. The
 # catalog is data and imports neither the array nor the graph. The graph
-# loads after it, and the array names that follow (pad, tile, take, matmul,
-# …) are wrappers and must win over the catalog callables. isort would
+# loads after it, and the names that follow from the op modules (pad, tile,
+# take, matmul, …) are wrappers and must win over the catalog callables. isort would
 # reverse that (I001 is ignored for this file).
 import mufusion._array  # noqa: F401 — load the array before the graph
 from mufusion._engines import ops as _catalog
@@ -50,15 +50,40 @@ def _bind_catalog_op(spec):
 for _spec in _catalog.OPS_BY_OP.values():
     globals()[_spec.meta.name] = _bind_catalog_op(_spec)
 
-from mufusion._array import (
-    Array,
-    ArrayLike,
-    ArrayMeta,
+from mufusion._array import Array, ArrayLike
+from mufusion._meta import ArrayMeta
+from mufusion._ops.axes import (
+    expand_dims,
+    flip,
+    fliplr,
+    flipud,
+    moveaxis,
+    permute_dims,
+    reshape,
+    rot90,
+    squeeze,
+    swapaxes,
+    transpose,
+)
+from mufusion._ops.color import convert_colormodel, matmul
+from mufusion._ops.fill import (
+    arange,
+    full,
+    full_like,
+    linspace,
+    meshgrid,
+    ones,
+    ones_like,
+    zeros,
+    zeros_like,
+)
+from mufusion._ops.geometry import broadcast_to, pad, repeat, resize, take, tile
+from mufusion._ops.join import composite, concatenate, dstack, hstack, stack, vstack
+from mufusion._ops.math import (
     abs,
     absolute,
     acos,
     add,
-    arange,
     arccos,
     arcsin,
     arctan,
@@ -74,32 +99,19 @@ from mufusion._array import (
     bitwise_or,
     bitwise_right_shift,
     bitwise_xor,
-    broadcast_to,
     cbrt,
     ceil,
     clip,
-    composite,
-    concatenate,
-    convert_colormodel,
     cos,
     divide,
-    dstack,
-    expand_dims,
     exp,
     exp2,
     expm1,
-    flip,
-    fliplr,
-    flipud,
     floor,
     floor_divide,
-    full,
-    full_like,
-    hstack,
     hypot,
     invert,
     left_shift,
-    linspace,
     log,
     log10,
     log1p,
@@ -108,41 +120,21 @@ from mufusion._array import (
     logical_not,
     logical_or,
     logical_xor,
-    matmul,
     maximum,
-    meshgrid,
     minimum,
-    moveaxis,
     multiply,
     negative,
-    ones,
-    ones_like,
-    pad,
-    permute_dims,
     pow,
     power,
-    repeat,
-    reshape,
-    resize,
     right_shift,
     rint,
-    rot90,
     round,
     sin,
-    squeeze,
-    square,
     sqrt,
-    stack,
+    square,
     subtract,
-    swapaxes,
-    take,
     tan,
     trunc,
-    tile,
-    transpose,
-    vstack,
-    zeros,
-    zeros_like,
 )
 from mufusion._timing import PerfTimer
 

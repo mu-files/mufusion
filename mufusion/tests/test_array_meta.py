@@ -5,7 +5,8 @@
 import numpy as np
 import pytest
 
-from mufusion._array import Array, ArrayMeta
+from mufusion._array import Array
+from mufusion._meta import ArrayMeta
 
 
 def _meta(shape, channel_axis=None):

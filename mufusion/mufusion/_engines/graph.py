@@ -14,7 +14,8 @@ from typing import Dict, List, Optional, Protocol, Tuple, runtime_checkable
 
 import numpy as np
 
-from .._array import Array, ArrayMeta, _seal_ndarray, supported_dtype
+from .._array import Array
+from .._meta import ArrayMeta, _seal_ndarray, supported_dtype
 from .._timing import PerfTimer
 from .build import OpNode, check_engine_layout, emit
 from .ops import Op

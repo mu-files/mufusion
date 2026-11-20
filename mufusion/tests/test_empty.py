@@ -12,10 +12,10 @@ import numpy as np
 import pytest
 
 import mufusion as mu
-from mufusion._array import ArrayMeta
 from mufusion._engines import ops
 from mufusion._engines.graph import OpNode, get_default_engine
 from mufusion._engines.ops import Op
+from mufusion._meta import ArrayMeta
 
 # (shape, channel_axis) of each empty array, on every layout mu holds.
 EMPTY = {

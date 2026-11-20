@@ -268,7 +268,7 @@ def test_a_same_shape_subtract_builds_the_node_directly(monkeypatch):
     def reject(*_args, **_kwargs):
         raise AssertionError("same-shape subtract went through emit")
 
-    monkeypatch.setattr("mufusion._array.emit", reject)
+    monkeypatch.setattr("mufusion._operands.emit", reject)
     x = mu.Array(np.arange(20, dtype=np.float32).reshape(4, 5))
     y = mu.Array(np.arange(20, dtype=np.float32).reshape(4, 5) + np.float32(1))
     got = x - y

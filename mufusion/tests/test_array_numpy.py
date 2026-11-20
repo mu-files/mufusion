@@ -7,8 +7,9 @@ import itertools
 import numpy as np
 import pytest
 
-from mufusion._array import Array, flip, fliplr, flipud, rot90
+from mufusion._array import Array
 from mufusion._engines.ops import Op
+from mufusion._ops.axes import flip, fliplr, flipud, rot90
 
 
 def _mono() -> np.ndarray:

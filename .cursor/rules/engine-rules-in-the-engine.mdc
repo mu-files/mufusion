@@ -5,8 +5,8 @@ alwaysApply: true
 
 # Engine rules live in the engines package
 
-`mu.Array` and `ArrayMeta` (`mufusion/mufusion/_array.py`) accept what
-NumPy accepts. A limit that comes from how an engine stores or runs an
+`mu.Array` (`mufusion/mufusion/_array.py`) and `ArrayMeta`
+(`mufusion/mufusion/_meta.py`) accept what NumPy accepts. A limit that comes from how an engine stores or runs an
 array (which axis may hold channels, how many axes it takes, which
 layouts an op's kernel reads) is checked in Python under
 `mufusion/mufusion/_engines/`, where the graph is built and translated
@@ -21,7 +21,7 @@ it, for example with `mu.moveaxis`. Do not leave the user with only
 the Rust engine's `GRAPH_INVALID`.
 
 ```python
-# ❌ BAD: _array.py refuses a NumPy-valid layout because the engine
+# ❌ BAD: _meta.py refuses a NumPy-valid layout because the engine
 # cannot read it
 class ArrayMeta:
     def __post_init__(self):
@@ -39,5 +39,6 @@ def check_engine_layout(meta: ArrayMeta) -> None:
         )
 ```
 
-Existing checks in `_array.py` move when the code around them is being
+Existing checks in `_array.py`, `_meta.py` and the op modules under
+`_ops/` move when the code around them is being
 changed for another reason; this rule is not a task by itself.

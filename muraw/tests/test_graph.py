@@ -9,13 +9,15 @@ import pytest
 from conftest import generate_rgb_ramp
 
 import mufusion as mu
-from mufusion._array import Array, rot90, supported_dtype
+from mufusion._array import Array
 from mufusion._engines import get_default_engine, set_default_engine
 from mufusion._engines import ops as catalog
 from mufusion._engines.build import call_op, infer_out_meta
 from mufusion._engines.core import CoreEngine
 from mufusion._engines.core.engine import wire_graph
 from mufusion._engines.ops import OPS_BY_OP, CatalogOp, Op, OpMeta
+from mufusion._meta import supported_dtype
+from mufusion._ops.axes import rot90
 from muraw.raw_render import DemosaicAlgorithm, demosaic
 
 

@@ -18,7 +18,9 @@ from typing import Any, Optional, Tuple
 import numpy as np
 from numpy.lib.array_utils import byte_bounds
 
-from ..._array import Array, _base_chain, _permute
+from ..._array import Array
+from ..._meta import _base_chain
+from ..._ops.axes import _permute
 
 
 def is_bindable(arr: np.ndarray, channel_axis: Optional[int] = None) -> bool:

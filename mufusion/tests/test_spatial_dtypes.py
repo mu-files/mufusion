@@ -6,9 +6,10 @@ import numpy as np
 import pytest
 
 import mufusion as mu
-from mufusion._array import SUPPORTED_DTYPES, Array
+from mufusion._array import Array
 from mufusion._engines.core import _engine_load
 from mufusion._engines.core.engine import wire_graph
+from mufusion._meta import SUPPORTED_DTYPES
 
 
 def _src(dtype: np.dtype) -> np.ndarray:

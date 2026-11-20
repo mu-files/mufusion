@@ -5,7 +5,7 @@
 The catalog stores an op's dtype rule, channel rule, and geometry name.
 This module applies those rules when a node is built. It imports neither
 the graph nor an engine. The array module imports this one while it is
-still loading, so the array helpers are imported when a function runs.
+still loading, so ``Array`` and the ops are imported when a function runs.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ from typing import Any, Dict, Mapping, NamedTuple, Optional, Tuple
 
 import numpy as np
 
+from .._meta import _as_shape, _meta_from_shape, reshaped_meta, supported_dtype
 from .ops import CatalogOp, Op, OpMeta
 
 
@@ -140,8 +141,6 @@ def out_dtype(
     the dtype named by that attr. ``attr:<key>|<rule>`` is that too when
     the attr is set, and ``<rule>`` otherwise.
     """
-    from .._array import supported_dtype
-
     rule = spec.dtype
     if rule.startswith("attr:") and "|" in rule:
         rule, default = rule.split("|", 1)
@@ -577,8 +576,6 @@ def _out_meta_reshape(x: Any, attrs: Dict[str, Any]) -> Any:
     """Geometry policy ``reshape``: the same samples as ``shape``, as
     ``np.reshape``. A 3-axis result has its channels on the last axis.
     """
-    from .._array import reshaped_meta
-
     shape = tuple(int(axis) for axis in attrs["shape"])
     return reshaped_meta(x.meta, shape)
 
@@ -590,8 +587,6 @@ def _out_meta_broadcast(x: Any, attrs: Dict[str, Any], *more: Any) -> Any:
     the meta of the first input that already has the broadcast shape, or a
     whole canvas with ``x``'s channel axis when none does.
     """
-    from .._array import _meta_from_shape
-
     inputs = (x, *more)
     if all(inp.shape == x.shape for inp in more):
         return x.meta
@@ -626,8 +621,6 @@ def _out_meta_convert_colormodel(x: Any, attrs: Dict[str, Any]) -> Any:
     columns, origin, and canvas stay. HSV and HLS, and a 3-channel
     result of a channels-first image, raise ``NotImplementedError``.
     """
-    from .._array import _meta_from_shape
-
     src = attrs["src_model"]
     dst = attrs["dst_model"]
     if x.meta.is_1d:
@@ -719,7 +712,8 @@ def _orientation_flip(spec: CatalogOp, x: Any, attrs: Dict[str, Any]) -> Any:
     which keeps the input's origin. The canvas relative to the origin is the
     same in both.
     """
-    from .._array import Array, _with_meta, flip
+    from .._array import Array, _with_meta
+    from .._ops.axes import flip
 
     x = Array(x)
     _, flip_cols, flip_rows = _ORIENTATION[int(attrs["orientation"])]
@@ -1007,7 +1001,7 @@ def _from_shape(
     its output and a ``dtype``, float32 when not set. Where the catalog
     fixes the output's channel count or dtype, ``shape`` and ``dtype``
     must already have them."""
-    from .._array import Array, _as_shape, _meta_from_shape, supported_dtype
+    from .._array import Array
 
     name = spec.meta.name
     if isinstance(shape, Array):
