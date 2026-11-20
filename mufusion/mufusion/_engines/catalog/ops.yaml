@@ -1487,24 +1487,56 @@ ops:
         optional: true
 
   # Convert between the color models named by src_model and dst_model.
+  # RGB is sRGB, its curve already in the values, and every matrix is
+  # built from the BT.709 weights Kr = 0.2126, Kb = 0.0722,
+  # Kg = 1 - Kr - Kb = 0.7152, applied to the values as stored.
+  #
   # RGB to GRAY drops the channel axis:
-  #   Y = 0.299 R + 0.587 G + 0.114 B
+  #   Y = 0.2126 R + 0.7152 G + 0.0722 B
   # An (H, W, 3) or (3, H, W) image becomes (H, W). A stack
   # (N, H, W, 3) becomes (N, H, W). GRAY to RGB writes that channel
   # into R, G, and B, a copy of the sample, so an (H, W) image becomes
   # (H, W, 3). It is not an inverse of those weights. A one-channel
   # image, (H, W, 1) or (1, H, W), is the same gray input.
-  # The result has the input's dtype. RGB to GRAY computes the sum in
-  # float32. An integer result rounds to nearest, half away from zero,
-  # and saturates. A float16 result is that float32 value rounded to
-  # float16. The same model is not a node: the caller returns the
-  # input. YUV, YCrCb, HSV, and HLS are named and not computed yet.
+  #
+  # YUV is full-range analog YUV, channels Y, U, V:
+  #   U = 0.436 (B - Y) / (1 - Kb) + delta
+  #   V = 0.615 (R - Y) / (1 - Kr) + delta
+  # YCrCb is full-range YCbCr, channels Y, Cr, Cb:
+  #   Cr = (R - Y) / (2 (1 - Kr)) + delta
+  #   Cb = (B - Y) / (2 (1 - Kb)) + delta
+  # delta is 128 for uint8, 32768 for uint16 and 0.5 for a float. The
+  # inverse of each subtracts delta and applies the inverse matrix. A
+  # float result is not clamped. A 3-channel result keeps the input's
+  # layout. Between two of GRAY, YUV and YCrCb, the result is the
+  # source's inverse into RGB followed by the forward conversion, with
+  # GRAY into RGB the copy above, computed as one matrix and one offset.
+  # HSV and HLS are named and not computed yet.
+  #
+  # The result has the input's dtype, or dtype when it is set. A dtype
+  # other than the input's converts the value range as convert_dtype
+  # does: 255 for uint8, 65535 for uint16 and 1 for a float, with delta
+  # that of the result. Computed in float32: an integer result rounds to
+  # nearest, half away from zero, and saturates, and a float16 result is
+  # the float32 value rounded to float16.
+  #
+  # fast defaults to true. With fast, when the result has the input's
+  # dtype, an engine may multiply a uint8, uint16 or float16 image at its
+  # own depth, as matmul's fast does, so the result may differ from the
+  # float32 one; an integer result still saturates. How far it may
+  # differ is documented with each engine.
+  #
+  # The same model on both sides is not a node: the caller returns the
+  # input converted to dtype.
   - name: convert_colormodel
     id: 64
     inputs:
       - channels: any
     outputs:
       - geometry: convert_colormodel
+        dtype:
+          from_attr: dtype
+          default: same
     attrs:
       - key: src_model
         type: string
@@ -1514,6 +1546,14 @@ ops:
         type: string
         count: 1
         enum: color_model
+      - key: dtype
+        type: string
+        count: 1
+        optional: true
+      - key: fast
+        type: bool
+        count: 1
+        optional: true
 
   - name: rgb_matrix_3x3
     id: 65

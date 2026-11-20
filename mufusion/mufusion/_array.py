@@ -1026,17 +1026,26 @@ def _color_model_name(value: Any, key: str) -> str:
     return value
 
 
-def convert_colormodel(src: ArrayLike, src_model: str, dst_model: str) -> "Array":
+def convert_colormodel(
+    src: ArrayLike,
+    src_model: str,
+    dst_model: str,
+    dtype: DTypeLike | None = None,
+    fast: bool = True,
+) -> "Array":
     """Convert ``src`` from the color model ``src_model`` to ``dst_model``.
 
-    ``mu.convert_colormodel(x, "RGB", "GRAY")``. The names are ``RGB``,
-    ``GRAY``, ``YUV``, ``YCrCb``, ``HSV``, and ``HLS``. The result has
-    ``src``'s dtype. The same name on both sides returns ``src``, with
-    no node.
+    ``mu.convert_colormodel(x, "RGB", "YCrCb")``. The names are ``RGB``,
+    ``GRAY``, ``YUV``, ``YCrCb``, ``HSV``, and ``HLS``. ``RGB`` is sRGB,
+    its curve already in the values, and every matrix is built from the
+    BT.709 weights ``Kr = 0.2126``, ``Kb = 0.0722``,
+    ``Kg = 1 - Kr - Kb = 0.7152``, applied to the values as stored.
+    OpenCV's ``cvtColor`` uses the BT.601 weights ``0.299, 0.587,
+    0.114`` instead, with the same offsets, ranges and rounding.
 
     RGB to gray drops the channel axis::
 
-        Y = 0.299 R + 0.587 G + 0.114 B
+        Y = 0.2126 R + 0.7152 G + 0.0722 B
 
     An ``(H, W, 3)`` or ``(3, H, W)`` image becomes ``(H, W)``, and a
     stack ``(N, H, W, 3)`` becomes ``(N, H, W)``. Gray to RGB writes
@@ -1044,34 +1053,73 @@ def convert_colormodel(src: ArrayLike, src_model: str, dst_model: str) -> "Array
     ``(H, W, 3)``. It is not an inverse of the weights. ``(H, W, 1)``
     and ``(1, H, W)`` are the same gray input.
 
-    The sum is computed in float32. An integer result rounds to nearest,
-    half away from zero, and saturates. A float16 result is that float32
-    value rounded to float16. ``uint8``, ``uint16``, ``float16``, and
-    ``float32`` run. A bool raises ``NotImplementedError``.
+    YUV is full-range analog YUV, channels Y, U, V, and YCrCb is
+    full-range YCbCr, channels Y, Cr, Cb::
 
-    YUV, YCrCb, HSV, and HLS are named and not computed yet.
+        U  = 0.436 (B - Y) / (1 - Kb) + delta
+        V  = 0.615 (R - Y) / (1 - Kr) + delta
+        Cr = (R - Y) / (2 (1 - Kr)) + delta
+        Cb = (B - Y) / (2 (1 - Kb)) + delta
+
+    ``delta`` is 128 for ``uint8``, 32768 for ``uint16`` and 0.5 for a
+    float, as OpenCV centers the chroma. The inverse subtracts ``delta``
+    and applies the inverse matrix. A float result is not clamped: red's
+    V is 1.115. Between two of GRAY, YUV and YCrCb, the result is the
+    inverse into RGB and then the forward conversion, as one matrix.
+    HSV and HLS are named and not computed yet.
+
+    The result has ``src``'s dtype, or ``dtype``. A ``dtype`` other than
+    ``src``'s converts the value range as ``convert_type`` does, so
+    ``mu.convert_colormodel(x, "RGB", "YCrCb", dtype=np.float32)`` of a
+    ``uint8`` image is the formulas on ``x / 255``. The sum is computed
+    in float32. An integer result rounds to nearest, half away from
+    zero, and saturates. A float16 result is that float32 value rounded
+    to float16.
+
+    ``fast``, the default, lets the engine multiply a ``uint8``,
+    ``uint16`` or ``float16`` image at its own depth when the result
+    keeps ``src``'s dtype, which is faster and less precise. On the
+    core engine a ``uint8`` result is within one code of the exact
+    value rounded, a ``uint16`` result within 13 codes, and a
+    ``float16`` result within 0.002. ``fast=False`` computes in float32
+    and rounds once. A ``float32`` image, or a ``dtype`` other than
+    ``src``'s, computes in float32 either way.
+
+    ``uint8``, ``uint16``, ``float16``, and ``float32`` run. A bool
+    raises ``NotImplementedError``. The same name on both sides returns
+    ``src.convert_type(dtype)``, which is ``src``, with no node, when
+    the dtype is the same.
     """
     src_name = _color_model_name(src_model, "src_model")
     dst_name = _color_model_name(dst_model, "dst_model")
     array = src if isinstance(src, Array) else Array(np.asarray(src))
-    if src_name == dst_name:
-        return array
-    if _is_bool(array.dtype):
+    out_dtype = array.dtype if dtype is None else supported_dtype(dtype)
+    if _is_bool(array.dtype) or _is_bool(out_dtype):
         raise NotImplementedError(
             "convert_colormodel of a bool array is not supported; "
             "the dtypes are uint8, uint16, float16, and float32"
         )
+    if src_name == dst_name:
+        return array.convert_type(out_dtype)
     # The engine reads axis 0 of a 3-axis array as frames, so a
-    # channels-first RGB image is moved to channels last before the node.
+    # channels-first image converted to gray is moved to channels last
+    # before the node.
     if (
-        src_name == "RGB"
+        dst_name == "GRAY"
         and array.meta.ndim == 3
         and array.meta.channel_axis == 0
         and array.meta.channels == 3
     ):
         array = moveaxis(array, 0, -1)
+    attrs: dict[str, Any] = {"fast": bool(fast)}
+    if out_dtype != array.dtype:
+        attrs["dtype"] = out_dtype.name
     return emit(
-        catalog.convert_colormodel, array, src_model=src_name, dst_model=dst_name
+        catalog.convert_colormodel,
+        array,
+        src_model=src_name,
+        dst_model=dst_name,
+        **attrs,
     )
 
 

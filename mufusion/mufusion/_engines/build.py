@@ -602,11 +602,11 @@ def _out_meta_broadcast(x: Any, attrs: Dict[str, Any], *more: Any) -> Any:
     return _meta_from_shape(shape, x.dtype, x.meta.channel_axis)
 
 
-def _convert_colormodel_channels(src: str) -> int:
-    """The channel count ``src`` reads. ``src`` is ``RGB`` or ``GRAY``."""
-    if src == "RGB":
-        return 3
-    return 1
+def _convert_colormodel_channels(model: str) -> int:
+    """The channel count of an image in ``model``."""
+    if model == "GRAY":
+        return 1
+    return 3
 
 
 def _kept_placement(meta: Any, x: Any) -> Any:
@@ -619,11 +619,12 @@ def _kept_placement(meta: Any, x: Any) -> Any:
 def _out_meta_convert_colormodel(x: Any, attrs: Dict[str, Any]) -> Any:
     """Geometry policy ``convert_colormodel``.
 
-    RGB to gray drops the channel axis: an ``(H, W, 3)`` image becomes
+    A gray result drops the channel axis: an ``(H, W, 3)`` image becomes
     ``(H, W)``, and a stack ``(N, H, W, 3)`` becomes ``(N, H, W)`` with
-    its frames on axis 0. Gray to RGB writes three channels last. The
-    rows, columns, origin, and canvas stay. A pair other than those two
-    raises ``NotImplementedError``.
+    its frames on axis 0. A 3-channel result of gray writes three
+    channels last, and of a 3-channel image keeps its layout. The rows,
+    columns, origin, and canvas stay. HSV and HLS, and a 3-channel
+    result of a channels-first image, raise ``NotImplementedError``.
     """
     from .._array import _meta_from_shape
 
@@ -634,29 +635,35 @@ def _out_meta_convert_colormodel(x: Any, attrs: Dict[str, Any]) -> Any:
             f"convert_colormodel of shape {x.shape} is not supported; "
             "pass an (H, W) image or one with a channel axis"
         )
-    if (src, dst) not in (("RGB", "GRAY"), ("GRAY", "RGB")):
-        raise NotImplementedError(
-            f"convert_colormodel from {src} to {dst} is not supported yet"
-        )
+    for model in (src, dst):
+        if model in ("HSV", "HLS"):
+            raise NotImplementedError(
+                f"convert_colormodel from {src} to {dst} is not supported yet"
+            )
     need = _convert_colormodel_channels(src)
     if x.meta.channels != need:
         noun = "channel" if need == 1 else "channels"
         raise NotImplementedError(
             f"convert_colormodel from {src} reads {need} {noun}, got {x.meta.channels}"
         )
-    if src == "RGB":
+    if dst == "GRAY":
         if x.meta.ndim == 4:
             meta = _meta_from_shape(
                 (x.meta.frames, x.meta.height, x.meta.width), x.dtype, 0
             )
             return _kept_placement(meta, x)
         return x.meta.with_size(channels=1, ndim=2)
+    if need == 1 and (
+        x.meta.ndim == 2 or (x.meta.ndim == 3 and x.meta.channel_axis == 0)
+    ):
+        meta = _meta_from_shape((x.meta.height, x.meta.width, 3), x.dtype, -1)
+        return _kept_placement(meta, x)
     if x.meta.ndim == 3 and x.meta.channel_axis == 0:
-        meta = _meta_from_shape((x.meta.height, x.meta.width, 3), x.dtype, -1)
-        return _kept_placement(meta, x)
-    if x.meta.ndim == 2:
-        meta = _meta_from_shape((x.meta.height, x.meta.width, 3), x.dtype, -1)
-        return _kept_placement(meta, x)
+        raise NotImplementedError(
+            f"convert_colormodel from {src} to {dst} of shape {x.shape} with "
+            "channel_axis 0 is not supported; move the channels last with "
+            "mu.moveaxis(x, 0, -1), and back with mu.moveaxis(y, -1, 0)"
+        )
     return x.meta.with_size(channels=3)
 
 

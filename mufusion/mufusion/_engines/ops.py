@@ -1589,10 +1589,22 @@ convert_colormodel = CatalogOp(
       "YCrCb": 3,
       "YUV": 2
     }
+  },
+  {
+    "count": 1,
+    "key": "dtype",
+    "optional": true,
+    "type": "string"
+  },
+  {
+    "count": 1,
+    "key": "fast",
+    "optional": true,
+    "type": "bool"
   }
 ]""")
     ),
-    dtype="same",
+    dtype="attr:dtype|same",
     channels="same",
     geometry="convert_colormodel",
 )
