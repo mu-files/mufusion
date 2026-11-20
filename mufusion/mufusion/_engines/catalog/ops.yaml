@@ -9,6 +9,13 @@
 # precision of a reduced-depth path, its limits, its engine_opts keys)
 # is documented with that engine.
 #
+# A float result that an op's comment says is clamped (to [0, 1], to at
+# most 1, to clip_max) is clamped as minimum and maximum define it: a NaN
+# stays NaN, and which NaN, and which zero where the result and a bound
+# are both zero, is not specified. As for every op, a sample gets the same
+# result wherever it falls in the array. A float that becomes an integer
+# or a table index follows its op's own rule for NaN instead.
+#
 # engine_opts, an optional string attr of some ops, is a JSON object
 # keyed by engine name. An engine ignores the keys of other engines and
 # strictly validates its own.
