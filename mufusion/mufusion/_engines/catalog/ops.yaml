@@ -14,7 +14,9 @@
 # stays NaN, and which NaN, and which zero where the result and a bound
 # are both zero, is not specified. As for every op, a sample gets the same
 # result wherever it falls in the array. A float that becomes an integer
-# or a table index follows its op's own rule for NaN instead.
+# follows its op's own rule for NaN instead. A float that becomes a
+# position in a table is held inside the table, and a NaN position reads
+# the table's first entry, as a position of 0 does.
 #
 # engine_opts, an optional string attr of some ops, is a JSON object
 # keyed by engine name. An engine ignores the keys of other engines and
@@ -1582,6 +1584,12 @@ ops:
         type: f32_array
         count: 9
 
+  # Each sample read from the table lut, of n entries, with linear
+  # interpolation at the position x * (n - 1), where x is the sample
+  # scaled to [0, 1] by its dtype's range (1 for a float, the maximum for
+  # an integer). The position is held inside [0, n - 1], so a sample past
+  # either end reads that end's entry, and a NaN sample reads lut[0], as
+  # 0 does. The entry read is scaled back to the dtype's range.
   - name: lut
     id: 66
     inputs:
@@ -1642,6 +1650,9 @@ ops:
         type: string
         count: 1
 
+  # lut on one channel, from x's dtype to dest_dtype: x is scaled to
+  # [0, 1] by its range (src_bits) and the entry read to dest_dtype's
+  # range (dst_bits). A NaN sample reads lut[0], as 0 does.
   - name: mono_lut
     id: 69
     inputs:
@@ -1664,6 +1675,15 @@ ops:
         type: string
         count: 1
 
+  # Up to three steps on each RGB pixel, in this order, at least one of
+  # them given: input_lut read at each sample as mono_lut reads its table;
+  # the 3x3 matrix, its result clamped to [0, 1]; output_lut read at each
+  # sample. A NaN sample reads a table's first entry, as 0 does. A NaN
+  # into the matrix makes every sample of the pixel NaN, so with
+  # output_lut each sample reads output_lut[0]. With hue_preserving,
+  # input_lut maps the largest and the smallest sample of the pixel and
+  # the middle sample is placed between them so that the hue is kept; a
+  # NaN sample is taken as 0 there, for the order as for the table.
   - name: rgb_transform
     id: 70
     is_rgb: true
@@ -1800,7 +1820,9 @@ ops:
   # op is invariant to scaling the input RGB: scale the input by k and the
   # output scales by k, up to the output clamp at 1.0. map_data is the raw
   # DNG table, hue-major within a plane: [hue][sat][3] of
-  # (hue_shift_deg, sat_scale, val_scale).
+  # (hue_shift_deg, sat_scale, val_scale). A pixel with a NaN sample has
+  # a NaN hue, saturation and value; it reads the table's first entry on
+  # each axis, and its result is NaN in every sample.
   - name: rgb_apply_hue_sat_map
     id: 74
     is_rgb: true
@@ -1829,7 +1851,8 @@ ops:
   # is not invariant to scaling the input RGB. map_data is the raw DNG table,
   # value-major: [val][hue][sat][3] of (hue_shift_deg, sat_scale, val_scale)
   # — note value is the outermost axis in the data even though it is the
-  # third entry of the DNG dims tag.
+  # third entry of the DNG dims tag. A NaN sample is read as in
+  # rgb_apply_hue_sat_map.
   - name: rgb_apply_hue_sat_val_map
     id: 75
     is_rgb: true
@@ -1862,8 +1885,10 @@ ops:
   # weights[0] * r + weights[1] * g + weights[2] * b
   #   + weights[3] * min(r, g, b) + weights[4] * max(r, g, b),
   # times exposure_weight_gain, clamped to [0, 1], and raised to gamma.
-  # The gain is the table interpolated trilinearly at the pixel's grid
-  # position and weight. A pixel's position is its center as a fraction
+  # A NaN weight is 0, so it reads the first table point. The gain is the
+  # table interpolated trilinearly at the pixel's grid position and
+  # weight. A NaN sample stays NaN, and the pixel's other samples are
+  # multiplied by that gain. A pixel's position is its center as a fraction
   # of the canvas, (col + 0.5) / canvas_width and (row + 0.5) /
   # canvas_height; table sample (0, 0) is at origin_x, origin_y and its
   # neighbors spacing_x and spacing_y on, in the same fractions, as DNG
