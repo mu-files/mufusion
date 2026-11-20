@@ -949,10 +949,9 @@ def _matmul_array_first(array: "Array", matrix: np.ndarray, fast: bool) -> "Arra
         )
     if meta.ndim >= 3:
         pixels_shape = array.shape
-    elif meta.ndim == 2:
-        pixels_shape = (array.shape[0], 1, input_channels)
     else:
-        pixels_shape = (1, 1, input_channels)
+        # The kernels run a row at a time, so a list of pixels is one row.
+        pixels_shape = (1, meta.size // input_channels, input_channels)
     pixels = _reshape_layout(array, pixels_shape)
     attrs: dict[str, Any] = {}
     if dtype != array.dtype:

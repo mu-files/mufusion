@@ -222,6 +222,14 @@ def test_2d_and_1d_arrays_are_rows_of_channels() -> None:
     _check_close(mu.Array(vector) @ matrix, vector @ matrix)
 
 
+def test_a_2d_array_reaches_the_engine_as_one_row_of_pixels() -> None:
+    got = mu.Array(_image("float32", 4, shape=(6,))) @ _matrix(4, 3)
+    node = got._node
+    while node.op is not Op.matmul:
+        node = node.inputs[0]._node
+    assert node.inputs[0].shape == (1, 6, 4)
+
+
 def test_matrix_times_a_1d_array() -> None:
     vector = _image("float32", 4, shape=())
     matrix = _matrix(3, 4)
