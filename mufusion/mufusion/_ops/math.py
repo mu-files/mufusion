@@ -362,11 +362,10 @@ def minimum(
     x1: ArithmeticOperand, x2: ArithmeticOperand, *, dtype: DTypeLike | None = None
 ) -> "Array":
     """NumPy's ``minimum``, broadcast. The result has the inputs' dtype.
-    A NaN on either side gives NaN, and the minimum of ``+0`` and ``-0``
-    is ``-0``. NumPy does not specify which zero it returns, and its
-    answer differs between dtypes and CPUs. A Python float beside an
-    integer array is float32, where
-    NumPy gives float64. A Python integer that does not fit an unsigned
+    A NaN on either side gives NaN. Which NaN, and which zero where both
+    are zero, is not specified, as in NumPy, whose answer differs between
+    dtypes and CPUs. A Python float beside an integer array is float32,
+    where NumPy gives float64. A Python integer that does not fit an unsigned
     array raises ``OverflowError``. ``dtype`` is the result dtype, as in
     NumPy."""
     return _arithmetic_function(catalog.minimum_scalar, catalog.minimum, x1, x2, dtype)
@@ -376,11 +375,10 @@ def maximum(
     x1: ArithmeticOperand, x2: ArithmeticOperand, *, dtype: DTypeLike | None = None
 ) -> "Array":
     """NumPy's ``maximum``, broadcast. The result has the inputs' dtype.
-    A NaN on either side gives NaN, and the maximum of ``+0`` and ``-0``
-    is ``+0``. NumPy does not specify which zero it returns, and its
-    answer differs between dtypes and CPUs. A Python float beside an
-    integer array is float32, where
-    NumPy gives float64. A Python integer that does not fit an unsigned
+    A NaN on either side gives NaN. Which NaN, and which zero where both
+    are zero, is not specified, as in NumPy, whose answer differs between
+    dtypes and CPUs. A Python float beside an integer array is float32,
+    where NumPy gives float64. A Python integer that does not fit an unsigned
     array raises ``OverflowError``. ``dtype`` is the result dtype, as in
     NumPy."""
     return _arithmetic_function(catalog.maximum_scalar, catalog.maximum, x1, x2, dtype)
@@ -405,9 +403,10 @@ def clip(
     A Python integer at or outside an unsigned dtype's range is no bound
     on that edge, as NumPy does. A Python float beside an integer array
     is float32, where NumPy gives float64. ``out`` is not supported;
-    ``realize(out=)`` writes the result. A lower bound of ``+0`` turns
-    ``-0`` into ``+0``, where NumPy's clip may keep ``-0``, because the
-    result is ``maximum`` then ``minimum``.
+    ``realize(out=)`` writes the result. The result is ``maximum`` then
+    ``minimum``, as NumPy defines ``clip``, with their rules for NaN and
+    zero: a NaN sample or bound gives NaN, and a zero sample at a zero
+    bound may come out as either zero.
     """
     if out is not None:
         raise NotImplementedError(

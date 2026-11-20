@@ -22,6 +22,14 @@ different result, and never a different exception.
   NumPy accepts float counts in `np.repeat` and float indices in
   `np.take`.
 
+What NumPy does not specify, mu does not either, and a kernel takes
+whatever its fastest instruction gives: which NaN a NaN result is, and
+which zero `minimum`, `maximum` or `clip` returns where both samples are
+zero. NumPy's own answers there differ between dtypes and CPUs. A
+sample still gets the same result wherever it falls in the array, so a
+crop gives its parent's bits. Tests compare such a result as NaN or by
+value, not by its bits.
+
 Deliberate differences, documented where the user reads about the op:
 
 - mu holds no float64. Where NumPy's result is float64, as for

@@ -29,28 +29,12 @@ def _clip(lib, x, a_min, a_max):
     return lib.clip(x, a_min, a_max)
 
 
-def _signed_zeros(function, x1, x2, result):
-    """``result`` with the zero mu gives where ``x1`` and ``x2`` are both
-    zero: ``-0`` for ``minimum`` when either is ``-0``, and ``+0`` for
-    ``maximum`` when either is ``+0``. NumPy does not specify which zero
-    it returns, and its answer differs between dtypes and CPUs."""
-    negative = np.signbit(x1) | np.signbit(x2)
-    if function is _maximum:
-        negative = np.signbit(x1) & np.signbit(x2)
-    zero = np.where(negative, -0.0, 0.0).astype(result.dtype)
-    return np.where((x1 == 0) & (x2 == 0), zero, result)
-
-
 def _check(got, want):
+    """``got`` against NumPy's ``want``: a NaN as any NaN, and every other
+    sample by value, so either zero matches a zero. Neither mu nor NumPy
+    specifies which NaN, or which zero where both samples are zero."""
     assert got.dtype == want.dtype
-    realized = got.realize()
-    np.testing.assert_allclose(realized, want, rtol=0, atol=0, equal_nan=True)
-    finite = np.isfinite(want)
-    both_nan = np.isnan(realized) & np.isnan(want)
-    compared = finite | both_nan
-    np.testing.assert_array_equal(
-        np.signbit(realized[compared]), np.signbit(want[compared])
-    )
+    np.testing.assert_allclose(got.realize(), want, rtol=0, atol=0, equal_nan=True)
 
 
 @pytest.mark.parametrize("dtype", ["uint8", "uint16"])
@@ -75,7 +59,7 @@ def test_scalar_minimum_matches_numpy_from_either_side(dtype):
 
 
 @pytest.mark.parametrize("dtype", ["float16", "float32"])
-def test_float_minimum_and_maximum_keep_nan_and_signed_zero(dtype):
+def test_float_minimum_and_maximum_keep_nan(dtype):
     first = np.array(
         [
             1.0,
@@ -135,8 +119,7 @@ def test_float_minimum_and_maximum_keep_nan_and_signed_zero(dtype):
     with np.errstate(invalid="ignore"):
         for function in (_minimum, _maximum):
             got = function(mu, mu.Array(first), mu.Array(second))
-            want = _signed_zeros(function, first, second, function(np, first, second))
-            _check(got, want)
+            _check(got, function(np, first, second))
 
 
 def test_minimum_broadcasts_a_channel():
@@ -206,16 +189,8 @@ def test_clip_none_bounds_and_identity():
     values = np.array([-1.0, -0.0, 0.0, 2.0], dtype=np.float32)
     array = mu.Array(values)
     assert mu.clip(array) is array
-    zero = np.float32(0)
-    _check(
-        mu.clip(array, None, 0),
-        _signed_zeros(_minimum, values, zero, np.clip(values, None, 0)),
-    )
-    # A lower bound of +0 turns -0 into +0.
-    _check(
-        mu.clip(array, min=0, max=1),
-        _signed_zeros(_maximum, values, zero, np.clip(values, 0, 1)),
-    )
+    _check(_clip(mu, array, None, 0), _clip(np, values, None, 0))
+    _check(mu.clip(array, min=0, max=1), _clip(np, values, 0, 1))
 
 
 def test_clip_array_bounds_broadcast():
