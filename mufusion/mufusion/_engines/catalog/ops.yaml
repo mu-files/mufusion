@@ -25,7 +25,8 @@
 # id: the integer every engine and the Python API use for the op. Each
 #   op has one, they are distinct, and an op keeps its id when ops are
 #   added, removed, or reordered. A new op takes an id no op has used.
-#   Both generators reject a missing or repeated id.
+#   Both generators reject a missing or repeated id. Ids 65 and 71 were
+#   removed ops' and are not reused.
 #
 # inputs/outputs: one output. Any number of inputs (fill has none), one
 #   entry per input, in node order.
@@ -1572,18 +1573,6 @@ ops:
         count: 1
         optional: true
 
-  - name: rgb_matrix_3x3
-    id: 65
-    is_rgb: true
-    inputs:
-      - channels: 3
-    outputs:
-      - channels: same
-    attrs:
-      - key: matrix
-        type: f32_array
-        count: 9
-
   # Each sample read from the table lut, of n entries, with linear
   # interpolation at the position x * (n - 1), where x is the sample
   # scaled to [0, 1] by its dtype's range (1 for a float, the maximum for
@@ -1718,22 +1707,6 @@ ops:
       - key: hue_preserving
         type: bool
         count: 1
-
-  - name: rgb_clip_and_transform
-    id: 71
-    is_rgb: true
-    inputs:
-      - channels: 3
-    outputs:
-      - channels: 3
-        dtype: float32
-    attrs:
-      - key: clip_max
-        type: f32_array
-        count: 3
-      - key: matrix
-        type: f32_array
-        count: 9
 
   # DNG linearization: subtract BlackLevel (a black_repeat_rows ×
   # black_repeat_cols pattern per sample, plus the optional per-column and

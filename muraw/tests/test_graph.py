@@ -32,7 +32,6 @@ def test_catalog_engine_ops_io():
     assert spec.in_channels == (1,)
     x = Array(np.zeros((2, 2), dtype=np.float32))
     assert infer_out_meta(spec, x, {}).channels == 3
-    assert callable(mu.rgb_matrix_3x3)
     assert callable(mu.lut)
     assert Op.view in get_default_engine().supported_ops
 
@@ -388,13 +387,6 @@ def test_sub_mul_chain():
     np.testing.assert_allclose(out, [[0.0, 2.0], [4.0, 6.0]])
 
 
-def test_rgb_matrix_3x3_identity():
-    eye = np.eye(3, dtype=np.float32)
-    inp = np.array([[[0.25, 0.5, 0.75]]], dtype=np.float32)
-    out = mu.rgb_matrix_3x3(Array(inp), matrix=eye).realize()
-    np.testing.assert_allclose(out, inp)
-
-
 def test_lut_identity_rgb():
     inp = np.array([[[0.0, 0.5, 1.0]]], dtype=np.float32)
     out = mu.lut(Array(inp), lut=[0.0, 1.0]).realize()
@@ -528,7 +520,7 @@ def test_op_rejects_bad_channels():
 def test_op_rejects_unknown_attr():
     x = Array(np.zeros((2, 2, 3), dtype=np.float32))
     with pytest.raises(ValueError, match="unknown attrs"):
-        mu.rgb_matrix_3x3(x, matrix=np.eye(3, dtype=np.float32), extra=1)
+        mu.lut(x, lut=[0.0, 1.0], extra=1)
 
 
 def test_array_array_sub_is_a_two_input_node():
@@ -567,14 +559,14 @@ def test_flush_then_engine_again():
     x = x - 0.0
     x = x * 1.0
     x = demosaic(x, "RGGB", algorithm=DemosaicAlgorithm.EA)
-    x = mu.rgb_matrix_3x3(x, matrix=eye)
+    x = mu.clip(x @ eye.T, 0, 1)
     x = mu.lut(x, lut=lut)
     out = x.realize()
 
     ref = demosaic(
         Array(cfa), "RGGB", algorithm=DemosaicAlgorithm.EA, dst_dtype="float32"
     )
-    ref = mu.rgb_matrix_3x3(ref, matrix=eye)
+    ref = mu.clip(ref @ eye.T, 0, 1)
     ref = mu.lut(ref, lut=lut).realize()
     assert out.shape == (16, 16, 3)
     assert out.dtype == np.float32

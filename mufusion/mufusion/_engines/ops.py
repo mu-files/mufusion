@@ -80,13 +80,11 @@ class Op(IntEnum):
     cfa_demosaic = 62
     matmul = 63
     convert_colormodel = 64
-    rgb_matrix_3x3 = 65
     lut = 66
     convert_dtype = 67
     cast_dtype = 68
     mono_lut = 69
     rgb_transform = 70
-    rgb_clip_and_transform = 71
     cfa_normalize_raw = 72
     rgb_normalize_raw = 73
     rgb_apply_hue_sat_map = 74
@@ -1609,25 +1607,6 @@ convert_colormodel = CatalogOp(
     geometry="convert_colormodel",
 )
 
-rgb_matrix_3x3 = CatalogOp(
-    meta=OpMeta(op=Op.rgb_matrix_3x3, requires_2d=False, is_cfa=False, is_rgb=True),
-    in_channels=(3,),
-    n_inputs=1,
-    variable_input=False,
-    attr_specs=tuple(
-        json.loads(r"""[
-  {
-    "count": 9,
-    "key": "matrix",
-    "type": "f32_array"
-  }
-]""")
-    ),
-    dtype="same",
-    channels="same",
-    geometry=None,
-)
-
 lut = CatalogOp(
     meta=OpMeta(op=Op.lut, requires_2d=False, is_cfa=False, is_rgb=False),
     in_channels=(None,),
@@ -1785,32 +1764,6 @@ rgb_transform = CatalogOp(
 ]""")
     ),
     dtype="attr:dest_dtype",
-    channels="n:3",
-    geometry=None,
-)
-
-rgb_clip_and_transform = CatalogOp(
-    meta=OpMeta(
-        op=Op.rgb_clip_and_transform, requires_2d=False, is_cfa=False, is_rgb=True
-    ),
-    in_channels=(3,),
-    n_inputs=1,
-    variable_input=False,
-    attr_specs=tuple(
-        json.loads(r"""[
-  {
-    "count": 3,
-    "key": "clip_max",
-    "type": "f32_array"
-  },
-  {
-    "count": 9,
-    "key": "matrix",
-    "type": "f32_array"
-  }
-]""")
-    ),
-    dtype="dtype:float32",
     channels="n:3",
     geometry=None,
 )
@@ -2377,13 +2330,11 @@ OPS_BY_OP = {
     Op.cfa_demosaic: cfa_demosaic,
     Op.matmul: matmul,
     Op.convert_colormodel: convert_colormodel,
-    Op.rgb_matrix_3x3: rgb_matrix_3x3,
     Op.lut: lut,
     Op.convert_dtype: convert_dtype,
     Op.cast_dtype: cast_dtype,
     Op.mono_lut: mono_lut,
     Op.rgb_transform: rgb_transform,
-    Op.rgb_clip_and_transform: rgb_clip_and_transform,
     Op.cfa_normalize_raw: cfa_normalize_raw,
     Op.rgb_normalize_raw: rgb_normalize_raw,
     Op.rgb_apply_hue_sat_map: rgb_apply_hue_sat_map,
@@ -2461,8 +2412,6 @@ __all__ = [
     "rgb_apply_gain_table_map",
     "rgb_apply_hue_sat_map",
     "rgb_apply_hue_sat_val_map",
-    "rgb_clip_and_transform",
-    "rgb_matrix_3x3",
     "rgb_normalize_raw",
     "rgb_transform",
     "right_shift",

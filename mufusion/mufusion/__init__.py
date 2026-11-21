@@ -8,7 +8,7 @@ A lazy image compute graph with a NumPy interface::
 
     x = mu.Array(cfa)
     x = mu.cfa_demosaic(x, cfa_pattern="RGGB")
-    x = mu.rgb_matrix_3x3(x, matrix=M)
+    x = mu.clip(x @ M.T, 0, 1)
     out = x.realize()
 
 Every op in ``_engines/catalog/ops.yaml`` is a callable here. The catalog

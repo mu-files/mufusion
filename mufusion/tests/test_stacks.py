@@ -113,7 +113,7 @@ def test_one_frame_of_a_stack_is_an_image():
     frame = (Array(stack) * 1)[2]
     assert frame.meta.channel_axis == 2
     np.testing.assert_array_equal(
-        mu.rgb_matrix_3x3(frame, matrix=np.eye(3, dtype=np.float32)).realize(), stack[2]
+        (frame @ np.eye(3, dtype=np.float32)).realize(), stack[2]
     )
 
 
@@ -162,19 +162,22 @@ def test_per_channel_scalars_on_a_stack():
     np.testing.assert_array_equal(out.realize(), stack + offset)
 
 
-def test_rgb_matrix_and_matmul_on_a_stack():
+_MATRIX = np.array(
+    [[0.5, 0.25, 0.25], [0.0, 1.0, 0.0], [0.1, 0.2, 0.7]], dtype=np.float32
+)
+
+
+def _matrix(lib, stack):
+    """``stack @ _MATRIX.T``, and the same clipped to [0, 1]."""
+    product = stack @ _MATRIX.T
+    return product, lib.clip(product, 0, 1)
+
+
+def test_matmul_and_a_clipped_matmul_on_a_stack_match_numpy():
     stack = _stack() / 1000
-    matrix = np.array(
-        [[0.5, 0.25, 0.25], [0.0, 1.0, 0.0], [0.1, 0.2, 0.7]], dtype=np.float32
-    )
-    np.testing.assert_allclose(
-        mu.rgb_matrix_3x3(Array(stack), matrix=matrix).realize(),
-        stack @ matrix.T,
-        rtol=1e-6,
-    )
-    np.testing.assert_allclose(
-        (Array(stack) @ matrix.T).realize(), stack @ matrix.T, rtol=1e-6
-    )
+    got = _matrix(mu, Array(stack))
+    for got_one, want_one in zip(got, _matrix(np, stack)):
+        np.testing.assert_allclose(got_one.realize(), want_one, rtol=1e-6)
 
 
 @pytest.mark.parametrize(

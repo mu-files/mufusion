@@ -21,6 +21,19 @@ def _chw(height: int = 6, width: int = 9) -> np.ndarray:
     return rng.random((3, height, width), dtype=np.float32) * 0.5
 
 
+def _rgb_transform(x: Array) -> Array:
+    """``x @ _MATRIX.T`` clamped to [0, 1], through an op that needs three
+    channels in each pixel."""
+    return mu.rgb_transform(
+        x,
+        matrix=_MATRIX,
+        src_bits=-1,
+        dst_bits=-1,
+        dest_dtype="float32",
+        hue_preserving=False,
+    )
+
+
 def _op_names(t: Array) -> list[str]:
     names = []
     while t._node is not None:
@@ -35,8 +48,8 @@ def test_rgb_op_on_chw_raises_and_runs_after_moveaxis():
     with pytest.raises(
         ValueError, match=r"shape \(3, 6, 9\).*mu\.moveaxis\(x, 0, -1\)"
     ):
-        mu.rgb_matrix_3x3(x, matrix=_MATRIX)
-    got = mu.rgb_matrix_3x3(mu.moveaxis(x, 0, -1), matrix=_MATRIX).realize()
+        _rgb_transform(x)
+    got = _rgb_transform(mu.moveaxis(x, 0, -1)).realize()
     np.testing.assert_allclose(got, np.moveaxis(chw, 0, -1) @ _MATRIX.T, rtol=1e-6)
 
 
@@ -175,7 +188,7 @@ def test_chw_crop_then_moveaxis_then_rgb_op_matches_numpy():
     x = Array(chw, channel_axis=0)
     x = x[:, 16:-16, 16:-16] * 2.0
     x = mu.moveaxis(x, 0, -1)
-    x = mu.rgb_matrix_3x3(x, matrix=_MATRIX)
+    x = _rgb_transform(x)
     assert _op_names(x).count("transpose") == 1
     want = np.moveaxis(chw[:, 16:-16, 16:-16] * 2.0, 0, -1) @ _MATRIX.T
     np.testing.assert_allclose(x.realize(), want, rtol=1e-6)

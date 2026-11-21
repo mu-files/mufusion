@@ -141,13 +141,13 @@ def test_demosaic_output_read_by_two_ops_matches_realizing_it_first(algorithm):
     and its output is read by two ops in the same graph."""
     cfa = _random((38, 54), 7)
     demosaiced = mu.cfa_demosaic(mu.Array(cfa), cfa_pattern="RGGB", algorithm=algorithm)
-    got = (mu.rgb_matrix_3x3(demosaiced, matrix=_MATRIX) + demosaiced * 0.1).realize()
+    got = (mu.clip(demosaiced @ _MATRIX.T, 0, 1) + demosaiced * 0.1).realize()
     realized = mu.Array(
         mu.cfa_demosaic(
             mu.Array(cfa), cfa_pattern="RGGB", algorithm=algorithm
         ).realize()
     )
-    expected = (mu.rgb_matrix_3x3(realized, matrix=_MATRIX) + realized * 0.1).realize()
+    expected = (mu.clip(realized @ _MATRIX.T, 0, 1) + realized * 0.1).realize()
     np.testing.assert_array_equal(got, expected)
 
 

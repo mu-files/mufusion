@@ -18,7 +18,7 @@ Constraints when planning or changing API, scheduling, or kernels:
   span at a time), then a tiled one. A full-frame implementation is
   the last option. 
 - Operator fusion is an engine execute step. The public catalog stays small
-  functional units (`rgb_matrix_3x3`, `lut`, …), not opaque composed ops.
+  functional units (`matmul`, `lut`, …), not opaque composed ops.
 - The Python surface stays ordinary array code (slice, astype, `*`),
   not a scheduling language.
 - `mu.Array` is a handle, not “a NumPy array.” Today the backing is

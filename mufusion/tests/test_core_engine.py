@@ -97,22 +97,6 @@ def test_execute_graph_unknown_op():
         _engine_load.execute_graph(graph, [inp, None], out)
 
 
-def test_execute_graph_rgb_matrix_3x3_identity():
-    from mufusion._engines.core import _engine_load
-
-    eye = np.eye(3, dtype=np.float32).reshape(-1)
-    graph = _graph(
-        [_desc(0, (1, 1, 3)), _desc(1, (1, 1, 3))],
-        [0],
-        1,
-        [(0, ops.rgb_matrix_3x3, [0], [1], [("matrix", _TAG_SIDE, eye)])],
-    )
-    inp = np.array([[[0.25, 0.5, 0.75]]], dtype=np.float32)
-    out = np.zeros_like(inp)
-    _engine_load.execute_graph(graph, [inp, None], out)
-    np.testing.assert_allclose(out, inp)
-
-
 _ROW = np.arange(8, dtype=np.float32)
 
 

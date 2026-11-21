@@ -351,33 +351,6 @@ def rgb_transform(
     )
 
 
-def rgb_clip_and_transform(
-    image: mu.Array,
-    clip_max: np.ndarray,
-    matrix: np.ndarray,
-) -> mu.Array:
-    """Clip RGB channels and apply 3x3 color matrix in a single pass.
-
-    Wrapper: validate arguments and append ops to a deferred compute graph.
-    Does not run pixels; call ``.realize()`` on the returned ``Array`` to materialize.
-    """
-    t = image
-    if t.meta.channels != 3:
-        raise ValueError(f"Image must be (H, W, 3), got channels={t.meta.channels}")
-    if t.meta.dtype != "float32":
-        raise ValueError(f"Image must be float32, got {t.meta.dtype}")
-    if clip_max.shape != (3,):
-        raise ValueError(f"clip_max must be (3,), got {clip_max.shape}")
-    if matrix.shape != (3, 3):
-        raise ValueError(f"Matrix must be (3, 3), got {matrix.shape}")
-
-    return mu.rgb_clip_and_transform(
-        t,
-        clip_max=np.asarray(clip_max, dtype=np.float32),
-        matrix=np.asarray(matrix, dtype=np.float32),
-    )
-
-
 def compute_xmp_crop_bounds(
     width: int,
     height: int,
@@ -4449,10 +4422,11 @@ def _render_camera_rgb(
         # =====================================================================
         # SDK ref: dng_render.cpp lines 912-913
         # fCameraToRGB = ProPhoto.MatrixFromPCS() * CameraToPCS()
-        rgb_prophoto = rgb_clip_and_transform(
-            rgb_camera,
-            clip_max=camera_white.astype(np.float32),
-            matrix=camera_to_prophoto.astype(np.float32),
+        rgb_prophoto = mu.clip(
+            mu.minimum(rgb_camera, camera_white.astype(np.float32))
+            @ camera_to_prophoto.astype(np.float32).T,
+            0,
+            1,
         )
 
         # =====================================================================

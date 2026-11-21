@@ -175,4 +175,11 @@ def test_demosaic_vng_rcd_opencv_rejects_1d():
 
 def test_rgb_ops_reject_1d_by_channel_count():
     with pytest.raises(ValueError, match="expected 3 channel"):
-        mu.rgb_matrix_3x3(Array(V), matrix=np.eye(3, dtype=np.float32))
+        mu.rgb_transform(
+            Array(V),
+            matrix=np.eye(3, dtype=np.float32),
+            src_bits=-1,
+            dst_bits=-1,
+            dest_dtype="float32",
+            hue_preserving=False,
+        )
