@@ -65,3 +65,25 @@ invariant with generated inputs against NumPy, as
 dtypes, generate every array dtype against every kind of operand: a
 Python bool, int and float, a NumPy scalar of each dtype, a 0-d array, a
 list, and an `mu.Array`.
+
+## Operands of different dtypes are one node
+
+A call whose array operands have different dtypes builds one node of
+the op, as a same-dtype call does. Python passes each `mu.Array` as it
+is and never adds a `cast_dtype` (or `astype`) in front of an op to make
+the dtypes match; the op's kernel casts each input as it loads it. A
+constant operand is made at the dtype the op reads, as a constant, not
+a node. The result dtype is NumPy's, declared in the catalog
+(`promoted`, `float_holding_promoted`, …), not computed by casting the
+inputs.
+
+An op NumPy gives a `dtype=` keyword takes it too, as an optional
+`dtype` attr.
+
+Only two casts are Python's: `realize(out=)` into another dtype, which
+the caller asks for, and a cast the user writes.
+
+A new op with two array inputs is covered by the catalog test of
+mixed dtypes (`docs/mixed-dtype-ops-plan.md` in mufusion-engine, step
+9). If the engine cannot read a pair yet, the call raises
+`NotImplementedError`; it does not cast.
