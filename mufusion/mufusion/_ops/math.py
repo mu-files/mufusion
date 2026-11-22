@@ -16,21 +16,15 @@ from .._engines import ops as catalog
 from .._engines.build import emit
 from .._engines.ops import CatalogOp
 from .._operands import (
-    _arctan2_dtype,
-    _binary_result_dtype,
+    _binary_function,
     _bitwise_binary,
     _bitwise_unary,
-    _broadcast_pair,
     _copy_integral_unary,
-    _elementwise,
     _float_unary,
     _is_bool,
     _is_integer,
     _logical_binary,
     _logical_operand,
-    _operand_array,
-    _operand_dtype,
-    _requested_dtype,
 )
 
 
@@ -294,21 +288,18 @@ def log1p(x: ArrayLike) -> "Array":
     return _float_unary(catalog.log1p, x)
 
 
-def arctan2(x1: ArithmeticOperand, x2: ArithmeticOperand) -> "Array":
+def arctan2(
+    x1: ArithmeticOperand, x2: ArithmeticOperand, *, dtype: DTypeLike | None = None
+) -> "Array":
     """NumPy's ``arctan2`` and ``atan2``: the signed angle in radians, in
-    ``[-pi, pi]``, from the positive x-axis to ``(x2, x1)``, broadcast. A
-    bool or uint8 pair gives float16, and a uint16 pair gives float32. A
-    Python ``float`` beside an integer gives float32, where NumPy gives
-    float64.
+    ``[-pi, pi]``, from the positive x-axis to ``(x2, x1)``, broadcast.
+    The result is the narrowest float that holds both inputs, as in NumPy:
+    float16 for bool or uint8 and float32 for uint16. Where NumPy gives
+    float64, as for a Python ``float`` beside an integer, the result is
+    float32. ``dtype`` is the result dtype, as in NumPy, with a constant
+    cast to it as NumPy casts it.
     """
-    dtype = _arctan2_dtype(x1, x2)
-    d1 = None if type(x1) in (int, float, bool) else _operand_dtype(x1, None)
-    d2 = None if type(x2) in (int, float, bool) else _operand_dtype(x2, None)
-    stored = d1 if d1 is not None and d1 == d2 and d1.kind in ("u", "b") else dtype
-    first, second = _broadcast_pair(
-        "arctan2", _operand_array(x1, stored), _operand_array(x2, stored)
-    )
-    return emit(catalog.arctan2, first, second)
+    return _binary_function(catalog.arctan2, x1, x2, dtype, _FLOAT_DTYPES)
 
 
 atan2 = arctan2
@@ -473,51 +464,40 @@ def hypot(
 ) -> "Array":
     """NumPy's ``hypot``: ``sqrt(x1**2 + x2**2)`` without overflow, broadcast.
     The result is the narrowest float that holds both inputs, as in NumPy:
-    float16 for uint8 and float32 for uint16. ``dtype`` is the result
-    dtype, as in NumPy, with a constant cast to it as NumPy casts it."""
-    requested = None
-    if dtype is not None:
-        requested = _requested_dtype(catalog.hypot, x1, x2, dtype)
-    if not isinstance(x1, Array):
-        x1 = _logical_operand(np.asarray(x1, dtype=requested))
-    if not isinstance(x2, Array):
-        x2 = _logical_operand(np.asarray(x2, dtype=requested))
-    return _elementwise(catalog.hypot, x1, x2, requested)
+    float16 for uint8 and float32 for uint16. Where NumPy gives float64,
+    as for a Python ``float`` beside an integer, the result is float32.
+    ``dtype`` is the result dtype, as in NumPy, with a constant cast to it
+    as NumPy casts it."""
+    return _binary_function(catalog.hypot, x1, x2, dtype, _FLOAT_DTYPES)
 
 
 def power(
-    base: ArithmeticOperand, exponent: ArithmeticOperand, *, fast: bool = False
+    base: ArithmeticOperand,
+    exponent: ArithmeticOperand,
+    *,
+    fast: bool = False,
+    dtype: DTypeLike | None = None,
 ) -> "Array":
-    """NumPy's ``power`` and ``pow``: ``base ** exponent``, broadcast.
+    """NumPy's ``power`` and ``pow``: ``base ** exponent``, broadcast,
+    in NumPy's promotion of the two dtypes.
 
     ``fast`` defaults to false, the real power. ``fast=True`` is faster
     and less accurate. A float power then computes
     ``exp2(exponent * log2(base))`` in float32, and a negative base is
     NaN, including when the exponent is an integer.
 
-    An integer power ignores ``fast`` and wraps in the dtype. A Python
-    ``float`` beside an integer gives float32, where NumPy gives float64,
-    the same difference as ``uint8 * 2.0``.
+    An integer power ignores ``fast`` and wraps in the dtype. Where NumPy
+    gives float64, as for a Python ``float`` beside an integer, the result
+    is float32, the same difference as ``uint8 * 2.0``. ``dtype`` is the
+    result dtype, as in NumPy, with a constant cast to it as NumPy casts
+    it.
     """
-    dtype = _binary_result_dtype(np.power, base, exponent)
-    if dtype == np.float64 and float in (type(base), type(exponent)):
-        dtype = np.dtype(np.float32)
-    if dtype not in _POWER_DTYPES:
-        raise NotImplementedError(
-            f"power result dtype {dtype.name} is not supported; "
-            "mufusion stores uint8, uint16, float16, and float32"
-        )
-    first, second = _broadcast_pair(
-        "power", _operand_array(base, dtype), _operand_array(exponent, dtype)
+    return _binary_function(
+        catalog.power, base, exponent, dtype, _POWER_DTYPES, fast=bool(fast)
     )
-    return emit(catalog.power, first, second, fast=bool(fast))
 
 
 pow = power
 
-_POWER_DTYPES = (
-    np.dtype(np.uint8),
-    np.dtype(np.uint16),
-    np.dtype(np.float16),
-    np.dtype(np.float32),
-)
+_FLOAT_DTYPES = (np.dtype(np.float16), np.dtype(np.float32))
+_POWER_DTYPES = (np.dtype(np.uint8), np.dtype(np.uint16), *_FLOAT_DTYPES)

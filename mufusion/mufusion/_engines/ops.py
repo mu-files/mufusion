@@ -925,10 +925,16 @@ power = CatalogOp(
     "key": "fast",
     "optional": true,
     "type": "bool"
+  },
+  {
+    "count": 1,
+    "key": "dtype",
+    "optional": true,
+    "type": "string"
   }
 ]""")
     ),
-    dtype="same",
+    dtype="attr:dtype|promoted",
     channels="same",
     geometry="broadcast",
 )
@@ -938,8 +944,17 @@ arctan2 = CatalogOp(
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
-    attr_specs=tuple(json.loads(r"""[]""")),
-    dtype="float_holding_input",
+    attr_specs=tuple(
+        json.loads(r"""[
+  {
+    "count": 1,
+    "key": "dtype",
+    "optional": true,
+    "type": "string"
+  }
+]""")
+    ),
+    dtype="attr:dtype|float_holding_promoted",
     channels="same",
     geometry="broadcast",
 )

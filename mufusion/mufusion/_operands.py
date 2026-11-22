@@ -150,10 +150,12 @@ def _binary_result_dtype(ufunc: Any, x1: Any, x2: Any) -> np.dtype:
 
 
 def _operand_array(value: Any, dtype: np.dtype) -> "Array":
-    """``value`` as an Array of ``dtype``. A Python scalar is cast to
-    ``dtype`` first and gains one axis."""
+    """``value`` as an Array of ``dtype``. A constant is cast to ``dtype``
+    first, and a scalar gains one axis."""
     if type(value) in (int, float):
         value = np.array(value, dtype=dtype)
+    elif not isinstance(value, Array):
+        value = np.asarray(value).astype(dtype, copy=False)
     return _logical_operand(value).astype(dtype)
 
 
@@ -170,32 +172,6 @@ def _copy_integral_unary(spec: CatalogOp, x: ArrayLike) -> "Array":
     if x.dtype.kind != "f":
         return x
     return emit(spec, x)
-
-
-def _arctan2_dtype(x1: Any, x2: Any) -> np.dtype:
-    """The float dtype ``arctan2(x1, x2)`` stores. A Python ``float``
-    beside an integer is float32, where NumPy gives float64."""
-
-    def _probe(value: Any) -> Any:
-        if isinstance(value, Array):
-            return np.empty(0, value.dtype)
-        if type(value) in (int, float, bool):
-            return value
-        return np.empty(0, np.asarray(value).dtype)
-
-    if type(x1) is int and type(x2) is int:
-        dtype = np.dtype(np.float64)
-    else:
-        with np.errstate(all="ignore"):
-            dtype = np.asarray(np.arctan2(_probe(x1), _probe(x2))).dtype
-    if dtype == np.float64 and float in (type(x1), type(x2)):
-        dtype = np.dtype(np.float32)
-    if dtype not in (np.dtype(np.float16), np.dtype(np.float32)):
-        raise NotImplementedError(
-            f"arctan2 result dtype {dtype.name} is not supported; "
-            "mufusion stores float16 and float32"
-        )
-    return dtype
 
 
 def _bitwise_binary(spec: CatalogOp, ufunc: Any, x1: Any, x2: Any) -> "Array":
@@ -291,6 +267,25 @@ def _broadcast_pair(
     return first, second
 
 
+def _numpy_result_dtype(name: str, x1: Any, x2: Any, **kwargs: Any) -> np.dtype:
+    """The dtype NumPy's function ``name`` gives ``x1`` and ``x2``.
+
+    NumPy runs on zero-dimensional stand-ins of each operand's dtype, and
+    on a Python number or NumPy scalar as it is, so NumPy types it and
+    raises its own errors, such as ``OverflowError`` for a Python int an
+    integer result does not hold. ``kwargs`` go to the function.
+    """
+    stand_ins = []
+    for x in (x1, x2):
+        if isinstance(x, Array):
+            stand_ins.append(np.zeros((), x.dtype))
+        else:
+            const = np.asarray(x)
+            stand_ins.append(np.zeros((), const.dtype) if const.ndim else x)
+    with np.errstate(all="ignore"):
+        return getattr(np, name)(*stand_ins, **kwargs).dtype
+
+
 def _requested_dtype(spec: CatalogOp, x1: Any, x2: Any, dtype: DTypeLike) -> np.dtype:
     """The dtype NumPy's function of ``spec``'s name writes for ``x1`` and
     ``x2`` with ``dtype=dtype``, with float32 for float64.
@@ -302,15 +297,7 @@ def _requested_dtype(spec: CatalogOp, x1: Any, x2: Any, dtype: DTypeLike) -> np.
     only to a dtype that holds it.
     """
     name = spec.meta.name
-    stand_ins = []
-    for x in (x1, x2):
-        if isinstance(x, Array):
-            stand_ins.append(np.zeros((), x.dtype))
-        else:
-            const = np.asarray(x)
-            stand_ins.append(np.zeros((), const.dtype) if const.ndim else x)
-    with np.errstate(all="ignore"):
-        result = getattr(np, name)(*stand_ins, dtype=dtype).dtype
+    result = _numpy_result_dtype(name, x1, x2, dtype=dtype)
     if result == np.float64:
         result = np.dtype(np.float32)
     try:
@@ -332,13 +319,64 @@ def _requested_dtype(spec: CatalogOp, x1: Any, x2: Any, dtype: DTypeLike) -> np.
     return result
 
 
+def _binary_function(
+    spec: CatalogOp,
+    x1: Any,
+    x2: Any,
+    dtype: DTypeLike | None,
+    stored: Tuple[np.dtype, ...],
+    **attrs: Any,
+) -> "Array":
+    """NumPy's function of ``spec``'s name of ``x1`` and ``x2``, as the
+    op ``spec`` between two arrays, for an op with no scalar form.
+
+    The result dtype is NumPy's, with float32 where NumPy's is float64,
+    or ``dtype``, NumPy's ``dtype=``. A constant becomes an Array of the
+    result dtype, as NumPy casts it; an Array is read at its own dtype.
+    A result dtype outside ``stored``, the dtypes the op writes, is
+    ``NotImplementedError``, and so are two scalars, whose result NumPy
+    gives as a zero-dimensional array. ``attrs`` are the op's other
+    attrs, such as ``power``'s ``fast``.
+    """
+    name = spec.meta.name
+    requested = None
+    if dtype is not None:
+        result = requested = _requested_dtype(spec, x1, x2, dtype)
+    else:
+        result = _numpy_result_dtype(name, x1, x2)
+        if result == np.float64:
+            result = np.dtype(np.float32)
+    if result not in stored:
+        raise NotImplementedError(
+            f"{name} result dtype {result.name} is not supported; mufusion stores "
+            + ", ".join(stored_dtype.name for stored_dtype in stored)
+        )
+    if (
+        not any(isinstance(x, Array) for x in (x1, x2))
+        and np.ndim(x1) == np.ndim(x2) == 0
+    ):
+        raise NotImplementedError(
+            f"{name} of two scalars is a zero-dimensional array, which mu.Array "
+            f"does not hold; call np.{name}"
+        )
+    x1, x2 = (
+        x if isinstance(x, Array) else _operand_array(x, result) for x in (x1, x2)
+    )
+    return _elementwise(spec, x1, x2, requested, **attrs)
+
+
 def _elementwise(
-    spec: CatalogOp, first: "Array", second: "Array", dtype: Optional[np.dtype] = None
+    spec: CatalogOp,
+    first: "Array",
+    second: "Array",
+    dtype: Optional[np.dtype] = None,
+    **attrs: Any,
 ) -> "Array":
     """The op ``spec`` between two arrays, with NumPy's broadcasting and
     dtype promotion. Integer or bool division gives float32. ``dtype``,
     from ``_requested_dtype``, is the result dtype in place of the
-    promoted one.
+    promoted one. ``attrs`` are the op's other attrs, such as ``power``'s
+    ``fast``.
 
     Without ``dtype``, two bools give what NumPy gives: its own
     ``TypeError`` for ``subtract``, the logical op where NumPy writes
@@ -348,7 +386,6 @@ def _elementwise(
     name = spec.meta.name
     first, second = _broadcast_pair(name, first, second)
     if dtype is not None:
-        attrs = {}
         if dtype != out_dtype(spec, first, None, second):
             attrs["dtype"] = dtype.name
         return emit(spec, first, second, **attrs)
@@ -369,4 +406,4 @@ def _elementwise(
                 f"{name} of two bools is {result.name} in NumPy, which mufusion "
                 "does not store"
             )
-    return emit(spec, first, second)
+    return emit(spec, first, second, **attrs)

@@ -188,6 +188,19 @@ def test_power_specials_match_numpy():
     np.testing.assert_allclose(got.realize(), want, rtol=1e-6, atol=0, equal_nan=True)
 
 
+def test_power_of_a_power_of_two_base_matches_numpy():
+    """A power-of-two base with an exponent that puts
+    ``exponent * log2(base)`` on an exact half step of the exp2 table,
+    such as ``4 ** -0.4453125`` and ``2 ** (1 / 64)``, as well as every
+    other exponent of 1 / 1024 steps."""
+    exponent = np.arange(-2048, 2049, dtype=np.float32) / np.float32(1024)
+    base = np.array([0.25, 0.5, 2.0, 4.0, 16.0], dtype=np.float32)[:, None]
+    base = np.broadcast_to(base, (5, exponent.size)).copy()
+    got = _power(mu, mu.Array(base), mu.Array(exponent))
+    want = _power(np, base, exponent)
+    np.testing.assert_allclose(got.realize(), want, rtol=1e-6, atol=0)
+
+
 def test_power_of_integers_wraps():
     """``255 ** 2`` in uint8 is 1. ``2 ** 16`` in uint16 is 0. ``0 ** 0`` is 1."""
     base = np.array([0, 1, 2, 255, 3], dtype=np.uint8)
@@ -278,6 +291,87 @@ def test_uint8_power_int64_is_not_implemented():
     src = np.arange(4, dtype=np.uint8)
     with pytest.raises(NotImplementedError):
         mu.power(mu.Array(src), np.int64(2))
+
+
+_DTYPES = (np.bool_, np.uint8, np.uint16, np.float16, np.float32)
+
+
+def _power_source(dtype, shape, exponent):
+    """Bases up to 9 and exponents up to 2, so no power overflows, and
+    float exponents of both signs."""
+    count = int(np.prod(shape))
+    index = np.arange(count)
+    if dtype is np.bool_:
+        values = index % 3 == 0
+    elif np.dtype(dtype).kind == "u":
+        values = index % 3 if exponent else (index * 7) % 10
+    else:
+        values = (
+            np.linspace(-1.0, 2.0, count) if exponent else np.linspace(0.5, 9.0, count)
+        )
+    return values.astype(dtype).reshape(shape)
+
+
+def _power_as(lib, base, exponent, dtype):
+    """``power(base, exponent, dtype=dtype)``."""
+    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+        return lib.power(base, exponent, dtype=dtype)
+
+
+@pytest.mark.parametrize("base_dtype", _DTYPES)
+@pytest.mark.parametrize("exponent_dtype", _DTYPES)
+def test_power_of_two_dtypes_matches_numpy(base_dtype, exponent_dtype):
+    """Each array is read at its own dtype; the result has NumPy's
+    promotion of the two."""
+    if base_dtype is np.bool_ and exponent_dtype is np.bool_:
+        pytest.skip("two bools give int8 in NumPy")
+    base = _power_source(base_dtype, (2, 20, 3), exponent=False)
+    for exponent_shape in ((2, 20, 3), (3,)):
+        exponent = _power_source(exponent_dtype, exponent_shape, exponent=True)
+        got = _power(mu, mu.Array(base), mu.Array(exponent))
+        want = _power(np, base, exponent)
+        assert got.dtype == want.dtype
+        rtol = 1e-3 if want.dtype == np.float16 else 1e-6
+        np.testing.assert_allclose(got.realize(), want, rtol=rtol, atol=0)
+
+
+def test_power_of_two_integer_dtypes_wraps():
+    """``255 ** 3`` and ``3 ** 11`` wrap in uint16, the promoted dtype."""
+    base = np.array([255, 3, 2], dtype=np.uint8)
+    exponent = np.array([3, 11, 15], dtype=np.uint16)
+    got = _power(mu, mu.Array(base), mu.Array(exponent))
+    want = _power(np, base, exponent)
+    assert got.dtype == want.dtype == np.uint16
+    np.testing.assert_array_equal(got.realize(), want)
+
+
+def test_power_dtype_matches_numpy():
+    u8 = _power_source(np.uint8, (2, 20), exponent=False)
+    f16 = _power_source(np.float16, (2, 20), exponent=True)
+    boolean = _power_source(np.bool_, (2, 20), exponent=True)
+    cases = (
+        (u8, u8, np.float32),
+        (u8, f16, np.float32),
+        (u8, boolean, np.uint16),
+        (boolean, boolean, np.uint8),
+    )
+    for base, exponent, dtype in cases:
+        got = _power_as(mu, mu.Array(base), mu.Array(exponent), dtype)
+        want = _power_as(np, base, exponent, dtype)
+        assert got.dtype == want.dtype == dtype
+        np.testing.assert_allclose(got.realize(), want, rtol=1e-6, atol=0)
+    got_constant = _power_as(mu, mu.Array(u8), 2, np.float32)
+    want_constant = _power_as(np, u8, 2, np.float32)
+    assert got_constant.dtype == want_constant.dtype
+    np.testing.assert_allclose(got_constant.realize(), want_constant, rtol=1e-6)
+
+
+def test_power_float_to_integer_dtype_raises_numpys_type_error():
+    f32 = _power_source(np.float32, (2, 20), exponent=False)
+    with pytest.raises(TypeError):
+        _power_as(mu, mu.Array(f32), mu.Array(f32), np.uint8)
+    with pytest.raises(TypeError):
+        _power_as(np, f32, f32, np.uint8)
 
 
 def test_power_with_a_modulus_is_not_implemented():

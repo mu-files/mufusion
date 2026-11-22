@@ -329,6 +329,53 @@ def test_an_array_with_any_operand_matches_numpy(name, dtype, operand, reverse):
     np.testing.assert_allclose(got.realize(), want, rtol=rtol, atol=0)
 
 
+def _apply_function(lib, name, array, value, reverse):
+    """``name`` of ``array`` and ``value``, with ``value`` first when
+    ``reverse``."""
+    first, second = (value, array) if reverse else (array, value)
+    return getattr(lib, name)(first, second)
+
+
+@pytest.mark.parametrize("reverse", (False, True))
+@pytest.mark.parametrize("operand", _OPERANDS)
+@pytest.mark.parametrize("dtype", _DTYPES)
+@pytest.mark.parametrize("name", ("hypot", "arctan2", "power"))
+def test_a_function_without_a_scalar_op_with_any_operand_matches_numpy(
+    name, dtype, operand, reverse
+):
+    """NumPy's dtype and values, with float32 for float64; NumPy's
+    exception where NumPy raises; and NotImplementedError where NumPy's
+    dtype is one mu does not store."""
+    array = _values((5, 70, 3), dtype, 1)
+    value = _OPERANDS[operand]
+    mu_value = mu.Array(value) if operand.endswith("mu.Array") else value
+    try:
+        with np.errstate(all="ignore"):
+            want = _apply_function(np, name, array, value, reverse)
+    except Exception as error:
+        with pytest.raises(type(error)):
+            _apply_function(mu, name, mu.Array(array), mu_value, reverse)
+        return
+    if want.dtype == np.float64:
+        with np.errstate(over="ignore"):
+            want = want.astype(np.float32)
+    if want.dtype not in _MU_DTYPES:
+        with pytest.raises(NotImplementedError):
+            _apply_function(mu, name, mu.Array(array), mu_value, reverse)
+        return
+    got = _apply_function(mu, name, mu.Array(array), mu_value, reverse)
+    assert got.dtype == want.dtype
+    rtol = {"f2": 1e-3, "f4": 1e-6}.get(want.dtype.str[1:], 0)
+    np.testing.assert_allclose(got.realize(), want, rtol=rtol, atol=0)
+
+
+@pytest.mark.parametrize("name", ("hypot", "arctan2", "power"))
+def test_a_function_of_two_scalars_is_not_implemented(name):
+    """NumPy gives a zero-dimensional array, which mu.Array does not hold."""
+    with pytest.raises(NotImplementedError, match="two scalars"):
+        getattr(mu, name)(3.0, 2.0)
+
+
 @pytest.mark.parametrize("name", ("add", "minimum"))
 def test_a_wider_constant_is_one_node_on_the_array_given(name):
     array = mu.Array(_values((5, 70, 3), np.uint8, 0))

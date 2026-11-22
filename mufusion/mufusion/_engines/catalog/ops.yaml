@@ -925,10 +925,13 @@ ops:
         count: 1
         optional: true
 
-  # base ** exponent for each pair of samples. The two inputs have one
-  # dtype, and the result has that dtype. The inputs broadcast as in
-  # NumPy: each input's frames, rows, columns, and channels match the
-  # output's, or are 1 and are read at index 0 for every output index.
+  # base ** exponent for each pair of samples. The inputs broadcast and
+  # promote as add does: each input's frames, rows, columns, and channels
+  # match the output's, or are 1 and are read at index 0 for every output
+  # index, and the result has NumPy's promotion of the two dtypes, or the
+  # dtype `dtype` names, which holds both. Each sample is computed on the
+  # inputs cast to the result's dtype; a bool is 0 or 1. Two bools have no
+  # result: NumPy's is int8.
   #
   # An integer power ignores fast and wraps in the dtype. 0 ** 0 is 1,
   # and an exponent of 0 is 1 for every base.
@@ -955,18 +958,27 @@ ops:
       - channels: any
     outputs:
       - channels: same
+        dtype:
+          from_attr: dtype
+          default: promoted
         geometry: broadcast
     attrs:
       - key: fast
         type: bool
         count: 1
         optional: true
+      - key: dtype
+        type: string
+        count: 1
+        optional: true
 
   # The signed angle in radians, in [-pi, pi], from the positive x-axis to
-  # (input 1, input 0), as NumPy's arctan2(x1, x2). Both inputs have one
-  # dtype. The inputs broadcast as add does. A float16 or float32 input
-  # keeps its dtype. A bool or uint8 input gives float16, and a uint16
-  # input gives float32.
+  # (input 1, input 0), as NumPy's arctan2(x1, x2). The inputs broadcast
+  # and promote as add does. The result has the narrowest float that
+  # holds the promoted dtype, as in NumPy: float16 for bool or uint8,
+  # float32 for uint16, and a float stays itself, or the float dtype
+  # `dtype` names. Each sample is computed on the inputs cast to that
+  # float.
   - name: arctan2
     id: 49
     needs_frame_index: true
@@ -975,9 +987,15 @@ ops:
       - channels: any
     outputs:
       - channels: same
-        dtype: float_holding_input
+        dtype:
+          from_attr: dtype
+          default: float_holding_promoted
         geometry: broadcast
-    attrs: []
+    attrs:
+      - key: dtype
+        type: string
+        count: 1
+        optional: true
 
   # The base (input 0) with sources written over it, in input order, so a
   # later source overwrites an earlier one. Source i is input i + 1.
