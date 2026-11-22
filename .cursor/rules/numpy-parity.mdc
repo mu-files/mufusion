@@ -84,6 +84,6 @@ Only two casts are Python's: `realize(out=)` into another dtype, which
 the caller asks for, and a cast the user writes.
 
 A new op with two array inputs is covered by the catalog test of
-mixed dtypes (`docs/mixed-dtype-ops-plan.md` in mufusion-engine, step
-9). If the engine cannot read a pair yet, the call raises
-`NotImplementedError`; it does not cast.
+mixed dtypes, `mufusion/tests/test_mixed_dtype_catalog.py`. If the
+engine cannot read a pair yet, the call raises `NotImplementedError`;
+it does not cast.

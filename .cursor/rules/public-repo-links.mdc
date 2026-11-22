@@ -1,0 +1,32 @@
+---
+description: The public mufusion repo points readers only at what they can open; the engine repo is private
+alwaysApply: true
+---
+
+# Point readers at what is public
+
+mufusion is public, and mufusion-engine is private. A public reader
+cannot open an engine plan, rule, file or symbol, so nothing in this
+repo sends them to one: not a code comment, a docstring, a doc, a rule
+in `.cursor/rules`, an error message, or a commit message.
+
+- Point at what is public instead: a file, test or doc in this repo,
+  or the catalog copied from the engine,
+  `mufusion/mufusion/_engines/catalog/ops.yaml`.
+- Where the reason for a design lives only in an engine plan, say it
+  here in a sentence or two rather than linking to it.
+- Naming the private repo is fine where it says where something comes
+  from: the engine binary built there, or docs a test writes into a
+  checkout of it when one is present. Sending a reader into it for an
+  explanation is not.
+
+```python
+# ❌ BAD: a public reader cannot open the plan
+# See step 9 of docs/mixed-dtype-ops-plan.md in mufusion-engine.
+
+# ✅ GOOD: the test that holds the rule is public
+# mufusion/tests/test_mixed_dtype_catalog.py fails an op that casts an
+# operand in Python.
+```
+
+Older commit messages that cite an engine plan stay as history.
