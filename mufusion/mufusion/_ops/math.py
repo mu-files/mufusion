@@ -17,7 +17,6 @@ from .._engines.build import emit
 from .._engines.ops import CatalogOp
 from .._operands import (
     _binary_function,
-    _bitwise_binary,
     _bitwise_unary,
     _copy_integral_unary,
     _float_unary,
@@ -97,25 +96,31 @@ def logical_not(x: ArrayLike) -> "Array":
     return emit(catalog.logical_not, _logical_operand(x))
 
 
-def bitwise_and(x1: ArrayLike | int, x2: ArrayLike | int) -> "Array":
+def bitwise_and(
+    x1: ArrayLike | int, x2: ArrayLike | int, *, dtype: DTypeLike | None = None
+) -> "Array":
     """NumPy's ``bitwise_and``. The result has the promoted integer dtype.
     A bool stays bool. A bool mixed with an integer is 0 or 1 in that
-    integer dtype."""
-    return _bitwise_binary(catalog.bitwise_and, np.bitwise_and, x1, x2)
+    integer dtype. ``dtype`` is the result dtype, as in NumPy."""
+    return _binary_function(catalog.bitwise_and, x1, x2, dtype, _BITWISE_DTYPES)
 
 
-def bitwise_or(x1: ArrayLike | int, x2: ArrayLike | int) -> "Array":
+def bitwise_or(
+    x1: ArrayLike | int, x2: ArrayLike | int, *, dtype: DTypeLike | None = None
+) -> "Array":
     """NumPy's ``bitwise_or``. The result has the promoted integer dtype.
     A bool stays bool. A bool mixed with an integer is 0 or 1 in that
-    integer dtype."""
-    return _bitwise_binary(catalog.bitwise_or, np.bitwise_or, x1, x2)
+    integer dtype. ``dtype`` is the result dtype, as in NumPy."""
+    return _binary_function(catalog.bitwise_or, x1, x2, dtype, _BITWISE_DTYPES)
 
 
-def bitwise_xor(x1: ArrayLike | int, x2: ArrayLike | int) -> "Array":
+def bitwise_xor(
+    x1: ArrayLike | int, x2: ArrayLike | int, *, dtype: DTypeLike | None = None
+) -> "Array":
     """NumPy's ``bitwise_xor``. The result has the promoted integer dtype.
     A bool stays bool. A bool mixed with an integer is 0 or 1 in that
-    integer dtype."""
-    return _bitwise_binary(catalog.bitwise_xor, np.bitwise_xor, x1, x2)
+    integer dtype. ``dtype`` is the result dtype, as in NumPy."""
+    return _binary_function(catalog.bitwise_xor, x1, x2, dtype, _BITWISE_DTYPES)
 
 
 def bitwise_not(x: ArrayLike) -> "Array":
@@ -128,18 +133,24 @@ invert = bitwise_not
 bitwise_invert = bitwise_not
 
 
-def left_shift(x1: ArrayLike | int, x2: ArrayLike | int) -> "Array":
-    """NumPy's ``left_shift``. Bits that leave the dtype are discarded. A
-    count at or past the width stores 0. ``bitwise_left_shift`` is this
-    function."""
-    return _bitwise_binary(catalog.left_shift, np.left_shift, x1, x2)
+def left_shift(
+    x1: ArrayLike | int, x2: ArrayLike | int, *, dtype: DTypeLike | None = None
+) -> "Array":
+    """NumPy's ``left_shift``. The result has the promoted integer dtype,
+    and a bool beside an integer is 0 or 1. Bits that leave the dtype are
+    discarded. A count at or past the width stores 0. ``dtype`` is the
+    result dtype, as in NumPy. ``bitwise_left_shift`` is this function."""
+    return _binary_function(catalog.left_shift, x1, x2, dtype, _SHIFT_DTYPES)
 
 
-def right_shift(x1: ArrayLike | int, x2: ArrayLike | int) -> "Array":
-    """NumPy's ``right_shift``. Bits that leave the dtype are discarded. A
-    count at or past the width stores 0. ``bitwise_right_shift`` is this
-    function."""
-    return _bitwise_binary(catalog.right_shift, np.right_shift, x1, x2)
+def right_shift(
+    x1: ArrayLike | int, x2: ArrayLike | int, *, dtype: DTypeLike | None = None
+) -> "Array":
+    """NumPy's ``right_shift``. The result has the promoted integer dtype,
+    and a bool beside an integer is 0 or 1. Bits that leave the dtype are
+    discarded. A count at or past the width stores 0. ``dtype`` is the
+    result dtype, as in NumPy. ``bitwise_right_shift`` is this function."""
+    return _binary_function(catalog.right_shift, x1, x2, dtype, _SHIFT_DTYPES)
 
 
 bitwise_left_shift = left_shift
@@ -499,5 +510,7 @@ def power(
 
 pow = power
 
+_SHIFT_DTYPES = (np.dtype(np.uint8), np.dtype(np.uint16))
+_BITWISE_DTYPES = (np.dtype(np.bool_), *_SHIFT_DTYPES)
 _FLOAT_DTYPES = (np.dtype(np.float16), np.dtype(np.float32))
-_POWER_DTYPES = (np.dtype(np.uint8), np.dtype(np.uint16), *_FLOAT_DTYPES)
+_POWER_DTYPES = (*_SHIFT_DTYPES, *_FLOAT_DTYPES)

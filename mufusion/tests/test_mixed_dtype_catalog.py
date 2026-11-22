@@ -31,18 +31,6 @@ _NOT_NUMPY = {
     "rgb_apply_gain_table_map": "a DNG gain table map, with no NumPy counterpart",
 }
 
-# Temporary: goes away in step 8 of mufusion-engine's
-# docs/mixed-dtype-ops-plan.md. Python casts an operand of these ops on a
-# mixed pair; the test checks that it still does, so an op the engine
-# learns to read fails until it leaves this set.
-_CASTS_IN_PYTHON = {
-    "bitwise_and",
-    "bitwise_or",
-    "bitwise_xor",
-    "left_shift",
-    "right_shift",
-}
-
 
 def _ops_with_two_arrays() -> list[str]:
     """The name of every catalog op with two or more array inputs."""
@@ -116,12 +104,6 @@ def test_a_pair_of_dtypes_reads_the_arrays_given(name, first_dtype, second_dtype
     got = _call(mu, name, first, second)
     assert got.dtype == want
     assert got.realize().dtype == want
-    reads = _reads_as_given(got, first, second)
-    if name in _CASTS_IN_PYTHON and first_dtype is not second_dtype:
-        assert not reads, (
-            f"{name} reads the arrays it was given; remove it from _CASTS_IN_PYTHON"
-        )
-        return
-    assert reads, (
+    assert _reads_as_given(got, first, second), (
         f"{name} does not read the arrays it was given: Python cast an operand"
     )

@@ -113,40 +113,12 @@ def _logical_operand(value: Any) -> "Array":
     return Array(samples)
 
 
-def _operand_dtype(value: Any, other: np.dtype | None) -> np.dtype:
-    """The dtype NumPy gives ``value`` beside an array of ``other``.
-
-    A Python int beside an unsigned array takes its dtype, and raises
-    ``OverflowError`` when it does not fit. A Python int or float beside
-    a float array takes its dtype. Otherwise a Python int is int64 and a
-    float is float64.
-    """
+def _operand_dtype(value: Any) -> np.dtype:
+    """The dtype NumPy gives ``value`` alone: an Array's own, int64 for a
+    Python int and float64 for a Python float."""
     if isinstance(value, Array):
         return value.dtype
-    if type(value) is int:
-        if other is not None and other.kind == "u":
-            return np.array(value, dtype=other).dtype
-        if other is not None and other.kind == "f":
-            return other
-        return np.dtype(np.int64)
-    if type(value) is float and other is not None and other.kind == "f":
-        return other
     return np.asarray(value).dtype
-
-
-def _binary_result_dtype(ufunc: Any, x1: Any, x2: Any) -> np.dtype:
-    """The dtype ``ufunc`` gives ``x1`` and ``x2``. A Python scalar takes
-    its dtype from the other operand, so it is typed after that one. An
-    operand NumPy rejects raises NumPy's own ``TypeError``."""
-    scalar = (int, float)
-    first = None if type(x1) in scalar else _operand_dtype(x1, None)
-    second = None if type(x2) in scalar else _operand_dtype(x2, None)
-    if first is None:
-        first = _operand_dtype(x1, second)
-    if second is None:
-        second = _operand_dtype(x2, first)
-    with np.errstate(all="ignore"):
-        return ufunc(np.empty(0, first), np.empty(0, second)).dtype
 
 
 def _operand_array(value: Any, dtype: np.dtype) -> "Array":
@@ -174,42 +146,12 @@ def _copy_integral_unary(spec: CatalogOp, x: ArrayLike) -> "Array":
     return emit(spec, x)
 
 
-def _bitwise_binary(spec: CatalogOp, ufunc: Any, x1: Any, x2: Any) -> "Array":
-    """``spec`` of ``x1`` and ``x2`` when the result is bool, uint8, or uint16.
-
-    A shift stores uint8 or uint16. A result NumPy types as a signed
-    integer or a float is ``NotImplementedError``. A float operand raises
-    ``TypeError``, NumPy's own. The result dtype is known before either
-    operand is stored, so an int64 operand is refused rather than ingested.
-    """
-    result = _binary_result_dtype(ufunc, x1, x2)
-    shift = ufunc in (np.left_shift, np.right_shift)
-    if shift:
-        stored = result in (np.dtype(np.uint8), np.dtype(np.uint16))
-        limit = "a shift stores uint8 or uint16"
-    else:
-        stored = result in (
-            np.dtype(np.bool_),
-            np.dtype(np.uint8),
-            np.dtype(np.uint16),
-        )
-        limit = "mufusion stores bool, uint8, and uint16"
-    if not stored:
-        raise NotImplementedError(
-            f"{spec.meta.name} result dtype {result.name} is not supported; {limit}"
-        )
-    first, second = _broadcast_pair(
-        spec.meta.name, _operand_array(x1, result), _operand_array(x2, result)
-    )
-    return emit(spec, first, second)
-
-
 def _bitwise_unary(spec: CatalogOp, ufunc: Any, x: Any) -> "Array":
     """``spec`` of ``x`` when ``x`` is bool, uint8, or uint16.
 
     A float raises ``TypeError``, NumPy's own. ``bitwise_count`` writes uint8.
     """
-    dtype = _operand_dtype(x, None)
+    dtype = _operand_dtype(x)
     ufunc(np.empty(0, dtype))
     if dtype not in (
         np.dtype(np.bool_),
@@ -305,7 +247,7 @@ def _requested_dtype(spec: CatalogOp, x1: Any, x2: Any, dtype: DTypeLike) -> np.
     except ValueError:
         raise NotImplementedError(
             f"{name} with dtype={result.name} is not supported; mufusion stores "
-            "uint8, uint16, float16 and float32"
+            "bool, uint8, uint16, float16 and float32"
         ) from None
     for x in (x1, x2):
         if not isinstance(x, Array):
@@ -380,8 +322,9 @@ def _elementwise(
 
     Without ``dtype``, two bools give what NumPy gives: its own
     ``TypeError`` for ``subtract``, the logical op where NumPy writes
-    bool, and ``NotImplementedError`` for a result mu does not store,
-    such as ``floor_divide``'s int8.
+    bool for an arithmetic op, the op itself for a bitwise op, and
+    ``NotImplementedError`` for a result mu does not store, such as
+    ``floor_divide``'s int8.
     """
     name = spec.meta.name
     first, second = _broadcast_pair(name, first, second)
@@ -393,15 +336,15 @@ def _elementwise(
         stand_in = np.zeros((), np.bool_)
         with np.errstate(all="ignore"):
             result = getattr(np, name)(stand_in, stand_in).dtype
-        if _is_bool(result):
-            logical = {
-                Op.add: catalog.logical_or,
-                Op.maximum: catalog.logical_or,
-                Op.multiply: catalog.logical_and,
-                Op.minimum: catalog.logical_and,
-            }
+        logical = {
+            Op.add: catalog.logical_or,
+            Op.maximum: catalog.logical_or,
+            Op.multiply: catalog.logical_and,
+            Op.minimum: catalog.logical_and,
+        }
+        if _is_bool(result) and spec.meta.op in logical:
             return emit(logical[spec.meta.op], first, second)
-        if result.kind != "f":
+        if not _is_bool(result) and result.kind != "f":
             raise NotImplementedError(
                 f"{name} of two bools is {result.name} in NumPy, which mufusion "
                 "does not store"

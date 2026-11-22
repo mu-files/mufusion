@@ -547,10 +547,17 @@ ops:
         dtype: bool
     attrs: []
 
-  # The bits of the two inputs, which have one dtype. The result has
-  # that dtype. A bool is 0 or 1. The inputs broadcast as in NumPy: each
-  # input's frames, rows, columns, and channels match the output's, or
-  # are 1 and are read at index 0 for every output index.
+  # The bits of the two inputs. The inputs may have different dtypes: the
+  # result has NumPy's promotion of the two, and each sample is computed
+  # on the input samples cast to that dtype, keeping their values. A bool
+  # is 0 or 1, and bool with an integer promotes to the integer. The
+  # inputs broadcast as in NumPy: each input's frames, rows, columns, and
+  # channels match the output's, or are 1 and are read at index 0 for
+  # every output index.
+  #
+  # The optional dtype is the result dtype, as NumPy's ufuncs take it,
+  # which then replaces the promoted dtype. It holds every value of both
+  # inputs.
   - name: bitwise_and
     id: 18
     needs_frame_index: true
@@ -559,8 +566,15 @@ ops:
       - channels: any
     outputs:
       - channels: same
+        dtype:
+          from_attr: dtype
+          default: promoted
         geometry: broadcast
-    attrs: []
+    attrs:
+      - key: dtype
+        type: string
+        count: 1
+        optional: true
 
   - name: bitwise_or
     id: 19
@@ -570,8 +584,15 @@ ops:
       - channels: any
     outputs:
       - channels: same
+        dtype:
+          from_attr: dtype
+          default: promoted
         geometry: broadcast
-    attrs: []
+    attrs:
+      - key: dtype
+        type: string
+        count: 1
+        optional: true
 
   - name: bitwise_xor
     id: 20
@@ -581,8 +602,15 @@ ops:
       - channels: any
     outputs:
       - channels: same
+        dtype:
+          from_attr: dtype
+          default: promoted
         geometry: broadcast
-    attrs: []
+    attrs:
+      - key: dtype
+        type: string
+        count: 1
+        optional: true
 
   # The complement of an integer: every bit flips, and the result has
   # the input's dtype. A bool exchanges 0 and 1.
@@ -594,9 +622,12 @@ ops:
       - channels: same
     attrs: []
 
-  # Bits that leave the dtype are discarded. A count greater than or
-  # equal to the width stores 0. Both inputs have the result's dtype.
-  # The inputs broadcast as bitwise_and does.
+  # The first input's bits shifted by the second input's samples. Bits
+  # that leave the result's dtype are discarded, and a count greater than
+  # or equal to its width stores 0. The inputs promote, broadcast, and
+  # take an optional dtype as bitwise_and's do. The result is an
+  # integer: a bool beside an integer is 0 or 1, and two bools have no
+  # result, where NumPy's is int8.
   - name: left_shift
     id: 22
     needs_frame_index: true
@@ -605,8 +636,15 @@ ops:
       - channels: any
     outputs:
       - channels: same
+        dtype:
+          from_attr: dtype
+          default: promoted
         geometry: broadcast
-    attrs: []
+    attrs:
+      - key: dtype
+        type: string
+        count: 1
+        optional: true
 
   - name: right_shift
     id: 23
@@ -616,8 +654,15 @@ ops:
       - channels: any
     outputs:
       - channels: same
+        dtype:
+          from_attr: dtype
+          default: promoted
         geometry: broadcast
-    attrs: []
+    attrs:
+      - key: dtype
+        type: string
+        count: 1
+        optional: true
 
   # The number of set bits in each sample, written as uint8.
   - name: bitwise_count

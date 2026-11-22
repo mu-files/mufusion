@@ -336,10 +336,13 @@ def _apply_function(lib, name, array, value, reverse):
     return getattr(lib, name)(first, second)
 
 
+_BITWISE = ("bitwise_and", "bitwise_or", "bitwise_xor", "left_shift", "right_shift")
+
+
 @pytest.mark.parametrize("reverse", (False, True))
 @pytest.mark.parametrize("operand", _OPERANDS)
 @pytest.mark.parametrize("dtype", _DTYPES)
-@pytest.mark.parametrize("name", ("hypot", "arctan2", "power"))
+@pytest.mark.parametrize("name", ("hypot", "arctan2", "power", *_BITWISE))
 def test_a_function_without_a_scalar_op_with_any_operand_matches_numpy(
     name, dtype, operand, reverse
 ):
@@ -466,3 +469,54 @@ def test_the_dtype_keyword_is_one_node_on_the_arrays_given(name):
     want = None if without.dtype == np.float32 else "float32"
     assert (got._node.attrs or {}).get("dtype") == want
     assert got.dtype == np.float32
+
+
+@pytest.mark.parametrize("reverse", (False, True))
+@pytest.mark.parametrize("dtype", (np.bool_, np.uint8, np.uint16, np.int16, np.float32))
+@pytest.mark.parametrize("operand", _DTYPE_OPERANDS)
+@pytest.mark.parametrize("array_dtype", _DTYPES)
+@pytest.mark.parametrize("name", _BITWISE)
+def test_the_dtype_keyword_of_a_bitwise_op_matches_numpy(
+    name, array_dtype, operand, dtype, reverse
+):
+    """NumPy's dtype and values; NumPy's exception where NumPy raises; and
+    NotImplementedError where the result is a dtype mu does not store or
+    does not hold every value of an array."""
+    array = _values((5, 70, 3), array_dtype, 1)
+    value = _DTYPE_OPERANDS[operand]
+    is_array = operand.endswith("mu.Array")
+    mu_value = mu.Array(value) if is_array else value
+    try:
+        want = _apply_with_dtype(np, name, array, value, reverse, dtype)
+    except Exception as error:
+        with pytest.raises(type(error)):
+            _apply_with_dtype(mu, name, mu.Array(array), mu_value, reverse, dtype)
+        return
+    arrays = (array, value) if is_array else (array,)
+    if want.dtype not in _MU_DTYPES or not all(
+        np.can_cast(operand_array.dtype, want.dtype, "safe") for operand_array in arrays
+    ):
+        with pytest.raises(NotImplementedError):
+            _apply_with_dtype(mu, name, mu.Array(array), mu_value, reverse, dtype)
+        return
+    got = _apply_with_dtype(mu, name, mu.Array(array), mu_value, reverse, dtype)
+    assert got.dtype == want.dtype
+    np.testing.assert_array_equal(got.realize(), want)
+
+
+@pytest.mark.parametrize("name", _BITWISE)
+def test_a_bitwise_op_of_a_mixed_pair_is_one_node_on_the_arrays_given(name):
+    """The dtype attr is set only where it differs from the promoted
+    dtype: uint16 for uint8 and uint16, and uint8 in place of a bool."""
+    for first_dtype, second_dtype, dtype, attr in (
+        (np.uint8, np.uint16, None, None),
+        (np.uint8, np.uint16, np.uint16, None),
+        (np.bool_, np.bool_, np.uint8, "uint8"),
+    ):
+        first = mu.Array(_values((5, 70, 3), first_dtype, 0))
+        second = mu.Array(_values((5, 70, 3), second_dtype, 1))
+        got = getattr(mu, name)(first, second, dtype=dtype)
+        assert got._node.op is Op[name]
+        assert got._node.inputs == (first, second)
+        assert (got._node.attrs or {}).get("dtype") == attr
+        assert got.dtype == np.dtype(dtype or np.uint16)

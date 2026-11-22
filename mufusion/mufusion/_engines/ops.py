@@ -571,8 +571,17 @@ bitwise_and = CatalogOp(
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
-    attr_specs=tuple(json.loads(r"""[]""")),
-    dtype="same",
+    attr_specs=tuple(
+        json.loads(r"""[
+  {
+    "count": 1,
+    "key": "dtype",
+    "optional": true,
+    "type": "string"
+  }
+]""")
+    ),
+    dtype="attr:dtype|promoted",
     channels="same",
     geometry="broadcast",
 )
@@ -582,8 +591,17 @@ bitwise_or = CatalogOp(
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
-    attr_specs=tuple(json.loads(r"""[]""")),
-    dtype="same",
+    attr_specs=tuple(
+        json.loads(r"""[
+  {
+    "count": 1,
+    "key": "dtype",
+    "optional": true,
+    "type": "string"
+  }
+]""")
+    ),
+    dtype="attr:dtype|promoted",
     channels="same",
     geometry="broadcast",
 )
@@ -593,8 +611,17 @@ bitwise_xor = CatalogOp(
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
-    attr_specs=tuple(json.loads(r"""[]""")),
-    dtype="same",
+    attr_specs=tuple(
+        json.loads(r"""[
+  {
+    "count": 1,
+    "key": "dtype",
+    "optional": true,
+    "type": "string"
+  }
+]""")
+    ),
+    dtype="attr:dtype|promoted",
     channels="same",
     geometry="broadcast",
 )
@@ -615,8 +642,17 @@ left_shift = CatalogOp(
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
-    attr_specs=tuple(json.loads(r"""[]""")),
-    dtype="same",
+    attr_specs=tuple(
+        json.loads(r"""[
+  {
+    "count": 1,
+    "key": "dtype",
+    "optional": true,
+    "type": "string"
+  }
+]""")
+    ),
+    dtype="attr:dtype|promoted",
     channels="same",
     geometry="broadcast",
 )
@@ -626,8 +662,17 @@ right_shift = CatalogOp(
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
-    attr_specs=tuple(json.loads(r"""[]""")),
-    dtype="same",
+    attr_specs=tuple(
+        json.loads(r"""[
+  {
+    "count": 1,
+    "key": "dtype",
+    "optional": true,
+    "type": "string"
+  }
+]""")
+    ),
+    dtype="attr:dtype|promoted",
     channels="same",
     geometry="broadcast",
 )
