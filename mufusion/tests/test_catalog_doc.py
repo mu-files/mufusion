@@ -1,4 +1,5 @@
-"""Docstrings that end with the catalog's definition of an op."""
+"""Docstrings built from the catalog's definition of an op, as
+``.claude/rules/op-docs.md`` lays out."""
 
 from __future__ import annotations
 
@@ -8,19 +9,29 @@ import mufusion as mu
 from mufusion._engines import ops as catalog
 from mufusion._engines.tools.gen_ops import load_op_docs
 
+_OPS = [
+    getattr(catalog, name)
+    for name in catalog.__all__
+    if isinstance(getattr(catalog, name), catalog.CatalogOp)
+]
 
-@pytest.mark.parametrize(
-    "function, op",
-    [
-        (mu.convert_colormodel, catalog.convert_colormodel),
-        (mu.matmul, catalog.matmul),
-    ],
-)
-def test_a_docstring_ends_with_its_catalog_definition(function, op) -> None:
-    heading = f"Definition, from the catalog op ``{op.meta.name}``"
-    assert op.doc
-    assert heading in function.__doc__
-    assert function.__doc__.rstrip().endswith(op.doc.rstrip())
+# The functions whose arguments do not map onto their op's attrs, so
+# their docstrings append no definition.
+_OWN_DOCSTRING = {"composite", "pad", "reshape", "resize", "take", "tile", "transpose"}
+
+
+@pytest.mark.parametrize("op", _OPS, ids=lambda op: op.meta.name)
+def test_each_public_function_documents_its_op(op) -> None:
+    name = op.meta.name
+    doc = getattr(mu, name).__doc__
+    if name in _OWN_DOCSTRING:
+        assert doc and "Definition, from the catalog op" not in doc
+    elif doc == op.doc:
+        pass  # an op bound as it is: its docstring is the definition
+    else:
+        heading = f"Definition, from the catalog op ``{name}``"
+        assert heading in doc
+        assert doc.rstrip().endswith(op.doc.rstrip())
 
 
 def test_every_op_has_a_definition_of_its_own() -> None:

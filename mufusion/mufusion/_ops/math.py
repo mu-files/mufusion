@@ -25,6 +25,7 @@ from .._operands import (
     _logical_binary,
     _logical_operand,
 )
+from ._catalog_doc import with_catalog_definition
 
 
 def _arithmetic_function(
@@ -46,86 +47,103 @@ def _arithmetic_function(
     return Array(np.asarray(x1))._scalar_op(scalar_op, array_op, x2, dtype=dtype)
 
 
+@with_catalog_definition(catalog.add)
 def add(
     x1: ArithmeticOperand, x2: ArithmeticOperand, *, dtype: DTypeLike | None = None
 ) -> "Array":
-    """NumPy's ``add``: ``x1 + x2``, broadcast. Integer results saturate,
-    where NumPy's wrap. ``dtype`` is the result dtype, as in NumPy."""
+    """NumPy's ``add``: ``x1 + x2``. ``dtype`` is NumPy's.
+
+    A constant operand, such as a Python number, runs the catalog op
+    ``add_scalar``, with the same rules. A Python ``float`` beside an
+    integer array gives float32, where NumPy gives float64.
+    """
     return _arithmetic_function(catalog.add_scalar, catalog.add, x1, x2, dtype)
 
 
+@with_catalog_definition(catalog.subtract)
 def subtract(
     x1: ArithmeticOperand, x2: ArithmeticOperand, *, dtype: DTypeLike | None = None
 ) -> "Array":
-    """NumPy's ``subtract``: ``x1 - x2``, broadcast. Integer results
-    saturate, where NumPy's wrap. ``dtype`` is the result dtype, as in
-    NumPy."""
+    """NumPy's ``subtract``: ``x1 - x2``. ``dtype`` is NumPy's.
+
+    A constant operand runs the catalog op ``sub_scalar``, with the same
+    rules, which ``add``'s definition gives. A Python ``float`` beside an
+    integer array gives float32, where NumPy gives float64.
+    """
     return _arithmetic_function(catalog.sub_scalar, catalog.subtract, x1, x2, dtype)
 
 
+@with_catalog_definition(catalog.multiply)
 def multiply(
     x1: ArithmeticOperand, x2: ArithmeticOperand, *, dtype: DTypeLike | None = None
 ) -> "Array":
-    """NumPy's ``multiply``: ``x1 * x2``, broadcast. Integer results
-    saturate, where NumPy's wrap. ``dtype`` is the result dtype, as in
-    NumPy."""
+    """NumPy's ``multiply``: ``x1 * x2``. ``dtype`` is NumPy's.
+
+    A constant operand runs the catalog op ``mul_scalar``, with the same
+    rules, which ``add``'s definition gives. A Python ``float`` beside an
+    integer array gives float32, where NumPy gives float64.
+    """
     return _arithmetic_function(catalog.mul_scalar, catalog.multiply, x1, x2, dtype)
 
 
+@with_catalog_definition(catalog.logical_and)
 def logical_and(x1: ArrayLike, x2: ArrayLike) -> "Array":
-    """NumPy's ``logical_and``. Nonzero is true, including NaN and inf.
-    ``+0`` and ``-0`` are false. The result is bool."""
+    """NumPy's ``logical_and``."""
     return _logical_binary(catalog.logical_and, x1, x2)
 
 
+@with_catalog_definition(catalog.logical_or)
 def logical_or(x1: ArrayLike, x2: ArrayLike) -> "Array":
-    """NumPy's ``logical_or``. Nonzero is true, including NaN and inf.
-    ``+0`` and ``-0`` are false. The result is bool."""
+    """NumPy's ``logical_or``. The rules are in ``logical_and``'s
+    definition."""
     return _logical_binary(catalog.logical_or, x1, x2)
 
 
+@with_catalog_definition(catalog.logical_xor)
 def logical_xor(x1: ArrayLike, x2: ArrayLike) -> "Array":
-    """NumPy's ``logical_xor``. Nonzero is true, including NaN and inf.
-    ``+0`` and ``-0`` are false. The result is bool."""
+    """NumPy's ``logical_xor``. The rules are in ``logical_and``'s
+    definition."""
     return _logical_binary(catalog.logical_xor, x1, x2)
 
 
+@with_catalog_definition(catalog.logical_not)
 def logical_not(x: ArrayLike) -> "Array":
-    """NumPy's ``logical_not``. Nonzero is false, including NaN and inf.
-    ``+0`` and ``-0`` are true. The result is bool."""
+    """NumPy's ``logical_not``."""
     return emit(catalog.logical_not, _logical_operand(x))
 
 
+@with_catalog_definition(catalog.bitwise_and)
 def bitwise_and(
     x1: ArrayLike | int, x2: ArrayLike | int, *, dtype: DTypeLike | None = None
 ) -> "Array":
-    """NumPy's ``bitwise_and``. The result has the promoted integer dtype.
-    A bool stays bool. A bool mixed with an integer is 0 or 1 in that
-    integer dtype. ``dtype`` is the result dtype, as in NumPy."""
+    """NumPy's ``bitwise_and``, of bool, uint8 and uint16. ``dtype`` is
+    NumPy's."""
     return _binary_function(catalog.bitwise_and, x1, x2, dtype, _BITWISE_DTYPES)
 
 
+@with_catalog_definition(catalog.bitwise_or)
 def bitwise_or(
     x1: ArrayLike | int, x2: ArrayLike | int, *, dtype: DTypeLike | None = None
 ) -> "Array":
-    """NumPy's ``bitwise_or``. The result has the promoted integer dtype.
-    A bool stays bool. A bool mixed with an integer is 0 or 1 in that
-    integer dtype. ``dtype`` is the result dtype, as in NumPy."""
+    """NumPy's ``bitwise_or``, of bool, uint8 and uint16. ``dtype`` is
+    NumPy's. The rules are in ``bitwise_and``'s definition."""
     return _binary_function(catalog.bitwise_or, x1, x2, dtype, _BITWISE_DTYPES)
 
 
+@with_catalog_definition(catalog.bitwise_xor)
 def bitwise_xor(
     x1: ArrayLike | int, x2: ArrayLike | int, *, dtype: DTypeLike | None = None
 ) -> "Array":
-    """NumPy's ``bitwise_xor``. The result has the promoted integer dtype.
-    A bool stays bool. A bool mixed with an integer is 0 or 1 in that
-    integer dtype. ``dtype`` is the result dtype, as in NumPy."""
+    """NumPy's ``bitwise_xor``, of bool, uint8 and uint16. ``dtype`` is
+    NumPy's. The rules are in ``bitwise_and``'s definition."""
     return _binary_function(catalog.bitwise_xor, x1, x2, dtype, _BITWISE_DTYPES)
 
 
+@with_catalog_definition(catalog.bitwise_not)
 def bitwise_not(x: ArrayLike) -> "Array":
-    """NumPy's ``bitwise_not``. An integer complements every bit. A bool
-    exchanges 0 and 1. ``invert`` and ``bitwise_invert`` are this function."""
+    """NumPy's ``bitwise_not``, of bool, uint8 and uint16; a float raises
+    NumPy's ``TypeError``. ``invert`` and ``bitwise_invert`` are this
+    function."""
     return _bitwise_unary(catalog.bitwise_not, np.bitwise_not, x)
 
 
@@ -133,23 +151,22 @@ invert = bitwise_not
 bitwise_invert = bitwise_not
 
 
+@with_catalog_definition(catalog.left_shift)
 def left_shift(
     x1: ArrayLike | int, x2: ArrayLike | int, *, dtype: DTypeLike | None = None
 ) -> "Array":
-    """NumPy's ``left_shift``. The result has the promoted integer dtype,
-    and a bool beside an integer is 0 or 1. Bits that leave the dtype are
-    discarded. A count at or past the width stores 0. ``dtype`` is the
-    result dtype, as in NumPy. ``bitwise_left_shift`` is this function."""
+    """NumPy's ``left_shift``. ``dtype`` is NumPy's. ``bitwise_left_shift``
+    is this function."""
     return _binary_function(catalog.left_shift, x1, x2, dtype, _SHIFT_DTYPES)
 
 
+@with_catalog_definition(catalog.right_shift)
 def right_shift(
     x1: ArrayLike | int, x2: ArrayLike | int, *, dtype: DTypeLike | None = None
 ) -> "Array":
-    """NumPy's ``right_shift``. The result has the promoted integer dtype,
-    and a bool beside an integer is 0 or 1. Bits that leave the dtype are
-    discarded. A count at or past the width stores 0. ``dtype`` is the
-    result dtype, as in NumPy. ``bitwise_right_shift`` is this function."""
+    """NumPy's ``right_shift``. ``dtype`` is NumPy's.
+    ``bitwise_right_shift`` is this function. The rules are in
+    ``left_shift``'s definition."""
     return _binary_function(catalog.right_shift, x1, x2, dtype, _SHIFT_DTYPES)
 
 
@@ -157,9 +174,10 @@ bitwise_left_shift = left_shift
 bitwise_right_shift = right_shift
 
 
+@with_catalog_definition(catalog.bitwise_count)
 def bitwise_count(x: ArrayLike) -> "Array":
-    """NumPy's ``bitwise_count``. The number of set bits in each sample,
-    written as uint8."""
+    """NumPy's ``bitwise_count``, of bool, uint8 and uint16; a float
+    raises NumPy's ``TypeError``."""
     return _bitwise_unary(catalog.bitwise_count, np.bitwise_count, x)
 
 
@@ -169,146 +187,142 @@ def square(x: ArrayLike) -> "Array":
     return multiply(x, x)
 
 
+@with_catalog_definition(catalog.divide)
 def divide(
     x1: ArithmeticOperand, x2: ArithmeticOperand, *, dtype: DTypeLike | None = None
 ) -> "Array":
-    """NumPy's ``divide``: ``x1 / x2``, broadcast. Integer inputs give
-    float32. ``dtype`` is the result dtype, as in NumPy."""
+    """NumPy's ``divide``: ``x1 / x2``. ``dtype`` is NumPy's.
+
+    A constant operand runs the catalog op ``div_scalar``, with the same
+    rules, which ``add``'s definition gives. Integer inputs give float32,
+    where NumPy gives float64.
+    """
     return _arithmetic_function(catalog.div_scalar, catalog.divide, x1, x2, dtype)
 
 
+@with_catalog_definition(catalog.floor_divide)
 def floor_divide(
     x1: ArithmeticOperand, x2: ArithmeticOperand, *, dtype: DTypeLike | None = None
 ) -> "Array":
-    """NumPy's ``floor_divide``: ``x1 // x2``, the quotient toward negative
-    infinity, broadcast. The result has the inputs' dtype. An integer
-    division by zero is 0. A Python float beside an integer array is
-    float32, where NumPy gives float64. ``dtype`` is the result dtype, as
-    in NumPy."""
+    """NumPy's ``floor_divide``: ``x1 // x2``. ``dtype`` is NumPy's.
+
+    A constant operand runs the catalog op ``floor_div_scalar``, with the
+    same rules. A Python ``float`` beside an integer array gives float32,
+    where NumPy gives float64.
+    """
     return _arithmetic_function(
         catalog.floor_div_scalar, catalog.floor_divide, x1, x2, dtype
     )
 
 
+@with_catalog_definition(catalog.sqrt)
 def sqrt(x: ArrayLike) -> "Array":
-    """NumPy's ``sqrt``. A negative float is NaN. A bool or uint8 input
-    gives float16, and a uint16 input gives float32."""
+    """NumPy's ``sqrt``."""
     return _float_unary(catalog.sqrt, x)
 
 
+@with_catalog_definition(catalog.cbrt)
 def cbrt(x: ArrayLike) -> "Array":
-    """NumPy's ``cbrt``, the cube root. A negative sample keeps its sign,
-    so ``cbrt(-8)`` is -2, and ``-0`` stays ``-0``. A bool or uint8 input
-    gives float16, and a uint16 input gives float32."""
+    """NumPy's ``cbrt``."""
     return _float_unary(catalog.cbrt, x)
 
 
+@with_catalog_definition(catalog.sin)
 def sin(x: ArrayLike) -> "Array":
-    """NumPy's ``sin``, with the angle in radians. A bool or uint8 input
-    gives float16, and a uint16 input gives float32."""
+    """NumPy's ``sin``."""
     return _float_unary(catalog.sin, x)
 
 
+@with_catalog_definition(catalog.cos)
 def cos(x: ArrayLike) -> "Array":
-    """NumPy's ``cos``, with the angle in radians. A bool or uint8 input
-    gives float16, and a uint16 input gives float32."""
+    """NumPy's ``cos``."""
     return _float_unary(catalog.cos, x)
 
 
+@with_catalog_definition(catalog.tan)
 def tan(x: ArrayLike) -> "Array":
-    """NumPy's ``tan``, with the angle in radians. A bool or uint8 input
-    gives float16, and a uint16 input gives float32."""
+    """NumPy's ``tan``."""
     return _float_unary(catalog.tan, x)
 
 
+@with_catalog_definition(catalog.arcsin)
 def arcsin(x: ArrayLike) -> "Array":
-    """NumPy's ``arcsin`` and ``asin``, in radians in ``[-pi/2, pi/2]``.
-    A sample outside ``[-1, 1]`` is NaN. A bool or uint8 input gives
-    float16, and a uint16 input gives float32."""
+    """NumPy's ``arcsin``. ``asin`` is this function."""
     return _float_unary(catalog.arcsin, x)
 
 
 asin = arcsin
 
 
+@with_catalog_definition(catalog.arccos)
 def arccos(x: ArrayLike) -> "Array":
-    """NumPy's ``arccos`` and ``acos``, in radians in ``[0, pi]``. A
-    sample outside ``[-1, 1]`` is NaN. A bool or uint8 input gives
-    float16, and a uint16 input gives float32."""
+    """NumPy's ``arccos``. ``acos`` is this function."""
     return _float_unary(catalog.arccos, x)
 
 
 acos = arccos
 
 
+@with_catalog_definition(catalog.arctan)
 def arctan(x: ArrayLike) -> "Array":
-    """NumPy's ``arctan`` and ``atan``, in radians in ``[-pi/2, pi/2]``.
-    A bool or uint8 input gives float16, and a uint16 input gives float32."""
+    """NumPy's ``arctan``. ``atan`` is this function."""
     return _float_unary(catalog.arctan, x)
 
 
 atan = arctan
 
 
+@with_catalog_definition(catalog.exp)
 def exp(x: ArrayLike) -> "Array":
-    """NumPy's ``exp``. ``+inf`` gives inf, ``-inf`` gives 0, and a NaN
-    stays NaN. A bool or uint8 input gives float16, and a uint16 input
-    gives float32."""
+    """NumPy's ``exp``."""
     return _float_unary(catalog.exp, x)
 
 
+@with_catalog_definition(catalog.exp2)
 def exp2(x: ArrayLike) -> "Array":
-    """NumPy's ``exp2``. An integer sample is that power of two, until it
-    overflows. A bool or uint8 input gives float16, and a uint16 input
-    gives float32."""
+    """NumPy's ``exp2``."""
     return _float_unary(catalog.exp2, x)
 
 
+@with_catalog_definition(catalog.expm1)
 def expm1(x: ArrayLike) -> "Array":
-    """NumPy's ``expm1``: ``exp(x) - 1``, accurate for a small ``x``.
-    ``-inf`` gives -1. A bool or uint8 input gives float16, and a uint16
-    input gives float32."""
+    """NumPy's ``expm1``: ``exp(x) - 1``, accurate for a small ``x``."""
     return _float_unary(catalog.expm1, x)
 
 
+@with_catalog_definition(catalog.log)
 def log(x: ArrayLike) -> "Array":
-    """NumPy's ``log``, the natural logarithm. A negative sample is NaN,
-    and 0 gives ``-inf``. A bool or uint8 input gives float16, and a
-    uint16 input gives float32."""
+    """NumPy's ``log``."""
     return _float_unary(catalog.log, x)
 
 
+@with_catalog_definition(catalog.log2)
 def log2(x: ArrayLike) -> "Array":
-    """NumPy's ``log2``. A positive power of two is that integer. A
-    negative sample is NaN, and 0 gives ``-inf``. A bool or uint8 input
-    gives float16, and a uint16 input gives float32."""
+    """NumPy's ``log2``."""
     return _float_unary(catalog.log2, x)
 
 
+@with_catalog_definition(catalog.log10)
 def log10(x: ArrayLike) -> "Array":
-    """NumPy's ``log10``. A negative sample is NaN, and 0 gives ``-inf``.
-    A bool or uint8 input gives float16, and a uint16 input gives
-    float32."""
+    """NumPy's ``log10``."""
     return _float_unary(catalog.log10, x)
 
 
+@with_catalog_definition(catalog.log1p)
 def log1p(x: ArrayLike) -> "Array":
-    """NumPy's ``log1p``: ``log(1 + x)``, accurate for a small ``x``.
-    ``-1`` gives ``-inf``, and a sample below ``-1`` is NaN. A bool or
-    uint8 input gives float16, and a uint16 input gives float32."""
+    """NumPy's ``log1p``: ``log(1 + x)``, accurate for a small ``x``."""
     return _float_unary(catalog.log1p, x)
 
 
+@with_catalog_definition(catalog.arctan2)
 def arctan2(
     x1: ArithmeticOperand, x2: ArithmeticOperand, *, dtype: DTypeLike | None = None
 ) -> "Array":
-    """NumPy's ``arctan2`` and ``atan2``: the signed angle in radians, in
-    ``[-pi, pi]``, from the positive x-axis to ``(x2, x1)``, broadcast.
-    The result is the narrowest float that holds both inputs, as in NumPy:
-    float16 for bool or uint8 and float32 for uint16. Where NumPy gives
-    float64, as for a Python ``float`` beside an integer, the result is
-    float32. ``dtype`` is the result dtype, as in NumPy, with a constant
-    cast to it as NumPy casts it.
+    """NumPy's ``arctan2``. ``atan2`` is this function. ``dtype`` is
+    NumPy's, with a constant cast to it as NumPy casts it.
+
+    Where NumPy gives float64, as for a Python ``float`` beside an
+    integer, the result is float32.
     """
     return _binary_function(catalog.arctan2, x1, x2, dtype, _FLOAT_DTYPES)
 
@@ -316,40 +330,42 @@ def arctan2(
 atan2 = arctan2
 
 
+@with_catalog_definition(catalog.ceil)
 def ceil(x: ArrayLike) -> "Array":
-    """NumPy's ``ceil``. Each sample rounds toward positive infinity. The
-    result has ``x``'s dtype. A bool or integer array is returned unchanged."""
+    """NumPy's ``ceil``. A bool or integer array is returned as it is,
+    with no node."""
     return _copy_integral_unary(catalog.ceil, x)
 
 
+@with_catalog_definition(catalog.floor)
 def floor(x: ArrayLike) -> "Array":
-    """NumPy's ``floor``. Each sample rounds toward negative infinity. The
-    result has ``x``'s dtype. A bool or integer array is returned unchanged."""
+    """NumPy's ``floor``. A bool or integer array is returned as it is,
+    with no node."""
     return _copy_integral_unary(catalog.floor, x)
 
 
+@with_catalog_definition(catalog.trunc)
 def trunc(x: ArrayLike) -> "Array":
-    """NumPy's ``trunc``. Each sample rounds toward zero. The result has
-    ``x``'s dtype. A bool or integer array is returned unchanged, and
-    ``trunc(-0)`` stays ``-0``."""
+    """NumPy's ``trunc``. A bool or integer array is returned as it is,
+    with no node."""
     return _copy_integral_unary(catalog.trunc, x)
 
 
+@with_catalog_definition(catalog.abs)
 def abs(x: ArrayLike) -> "Array":
-    """NumPy's ``abs``. The result has ``x``'s dtype. A bool or integer
-    array is returned unchanged. ``-0`` becomes ``+0``, and a NaN stays
-    a NaN."""
+    """NumPy's ``abs``. ``absolute`` is this function. A bool or integer
+    array is returned as it is, with no node."""
     return _copy_integral_unary(catalog.abs, x)
 
 
 absolute = abs
 
 
+@with_catalog_definition(catalog.negative)
 def negative(x: ArrayLike) -> "Array":
-    """NumPy's ``negative``, the unary ``-``. The result has ``x``'s dtype.
-    ``+0`` becomes ``-0`` and ``-0`` becomes ``+0``. A uint8 or uint16
-    result saturates, so every sample is 0, where NumPy wraps. A bool
-    raises ``TypeError``."""
+    """NumPy's ``negative``, the unary ``-``. A uint8 or uint16 result
+    saturates, so every sample is 0, where NumPy wraps. A bool raises
+    NumPy's ``TypeError``."""
     if not isinstance(x, Array):
         x = Array(np.asarray(x))
     if _is_bool(x.dtype):
@@ -360,29 +376,35 @@ def negative(x: ArrayLike) -> "Array":
     return emit(catalog.negative, x)
 
 
+@with_catalog_definition(catalog.minimum)
 def minimum(
     x1: ArithmeticOperand, x2: ArithmeticOperand, *, dtype: DTypeLike | None = None
 ) -> "Array":
-    """NumPy's ``minimum``, broadcast. The result has the inputs' dtype.
-    A NaN on either side gives NaN. Which NaN, and which zero where both
-    are zero, is not specified, as in NumPy, whose answer differs between
-    dtypes and CPUs. A Python float beside an integer array is float32,
-    where NumPy gives float64. A Python integer that does not fit an unsigned
-    array raises ``OverflowError``. ``dtype`` is the result dtype, as in
-    NumPy."""
+    """NumPy's ``minimum``. ``dtype`` is NumPy's.
+
+    A constant operand runs the catalog op ``minimum_scalar``, with the
+    same rules. NumPy too leaves which NaN, and which zero, unspecified,
+    and its answer differs between dtypes and CPUs. A Python ``float``
+    beside an integer array gives float32, where NumPy gives float64, and
+    a Python integer that does not fit an unsigned array raises
+    ``OverflowError``.
+    """
     return _arithmetic_function(catalog.minimum_scalar, catalog.minimum, x1, x2, dtype)
 
 
+@with_catalog_definition(catalog.maximum)
 def maximum(
     x1: ArithmeticOperand, x2: ArithmeticOperand, *, dtype: DTypeLike | None = None
 ) -> "Array":
-    """NumPy's ``maximum``, broadcast. The result has the inputs' dtype.
-    A NaN on either side gives NaN. Which NaN, and which zero where both
-    are zero, is not specified, as in NumPy, whose answer differs between
-    dtypes and CPUs. A Python float beside an integer array is float32,
-    where NumPy gives float64. A Python integer that does not fit an unsigned
-    array raises ``OverflowError``. ``dtype`` is the result dtype, as in
-    NumPy."""
+    """NumPy's ``maximum``. ``dtype`` is NumPy's.
+
+    A constant operand runs the catalog op ``maximum_scalar``, with the
+    same rules. NumPy too leaves which NaN, and which zero, unspecified,
+    and its answer differs between dtypes and CPUs. A Python ``float``
+    beside an integer array gives float32, where NumPy gives float64, and
+    a Python integer that does not fit an unsigned array raises
+    ``OverflowError``.
+    """
     return _arithmetic_function(catalog.maximum_scalar, catalog.maximum, x1, x2, dtype)
 
 
@@ -443,19 +465,20 @@ def clip(
     return x
 
 
+@with_catalog_definition(catalog.rint)
 def rint(x: ArrayLike) -> "Array":
-    """NumPy's ``rint``. Each sample rounds to the nearest integer, and a
-    half rounds to the even integer. A float keeps its dtype. A bool or
-    uint8 input gives float16, and a uint16 input gives float32."""
+    """NumPy's ``rint``."""
     return _float_unary(catalog.rint, x)
 
 
+@with_catalog_definition(catalog.round)
 def round(x: ArrayLike, decimals: int = 0) -> "Array":
-    """NumPy's ``round``. ``decimals`` is how many digits to keep after
-    the decimal point, or to the left of it when negative. A half rounds
-    to the even integer. The result has ``x``'s dtype, except a bool input
-    at ``decimals=0``, which gives float16. An integer array with a
-    non-negative ``decimals`` is returned unchanged."""
+    """NumPy's ``round``.
+
+    ``decimals=0`` runs ``rint``, so a bool input gives float16 there, as
+    NumPy's does. An integer array with a non-negative ``decimals`` is
+    returned as it is, with no node.
+    """
     decimals = operator.index(decimals)
     if not isinstance(x, Array):
         x = Array(np.asarray(x))
@@ -470,18 +493,20 @@ def round(x: ArrayLike, decimals: int = 0) -> "Array":
     return emit(catalog.round, x, decimals=decimals)
 
 
+@with_catalog_definition(catalog.hypot)
 def hypot(
     x1: ArithmeticOperand, x2: ArithmeticOperand, *, dtype: DTypeLike | None = None
 ) -> "Array":
-    """NumPy's ``hypot``: ``sqrt(x1**2 + x2**2)`` without overflow, broadcast.
-    The result is the narrowest float that holds both inputs, as in NumPy:
-    float16 for uint8 and float32 for uint16. Where NumPy gives float64,
-    as for a Python ``float`` beside an integer, the result is float32.
-    ``dtype`` is the result dtype, as in NumPy, with a constant cast to it
-    as NumPy casts it."""
+    """NumPy's ``hypot``. ``dtype`` is NumPy's, with a constant cast to it
+    as NumPy casts it.
+
+    Where NumPy gives float64, as for a Python ``float`` beside an
+    integer, the result is float32.
+    """
     return _binary_function(catalog.hypot, x1, x2, dtype, _FLOAT_DTYPES)
 
 
+@with_catalog_definition(catalog.power)
 def power(
     base: ArithmeticOperand,
     exponent: ArithmeticOperand,
@@ -489,19 +514,15 @@ def power(
     fast: bool = False,
     dtype: DTypeLike | None = None,
 ) -> "Array":
-    """NumPy's ``power`` and ``pow``: ``base ** exponent``, broadcast,
-    in NumPy's promotion of the two dtypes.
+    """NumPy's ``power``: ``base ** exponent``. ``pow`` is this function.
+    ``dtype`` is NumPy's, with a constant cast to it as NumPy casts it.
 
-    ``fast`` defaults to false, the real power. ``fast=True`` is faster
-    and less accurate. A float power then computes
-    ``exp2(exponent * log2(base))`` in float32, and a negative base is
-    NaN, including when the exponent is an integer.
-
-    An integer power ignores ``fast`` and wraps in the dtype. Where NumPy
-    gives float64, as for a Python ``float`` beside an integer, the result
-    is float32, the same difference as ``uint8 * 2.0``. ``dtype`` is the
-    result dtype, as in NumPy, with a constant cast to it as NumPy casts
-    it.
+    ``fast`` is a mu extension, false by default: ``fast=True`` computes
+    a float power as ``exp2(exponent * log2(base))``, faster and less
+    accurate, and gives NaN for a negative base, as the definition below
+    says. Where NumPy gives float64, as for a Python ``float`` beside an
+    integer, the result is float32, the same difference as
+    ``uint8 * 2.0``.
     """
     return _binary_function(
         catalog.power, base, exponent, dtype, _POWER_DTYPES, fast=bool(fast)

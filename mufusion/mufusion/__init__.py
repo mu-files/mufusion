@@ -37,13 +37,15 @@ from mufusion._engines.graph import (
 
 
 def _bind_catalog_op(spec):
-    """A public callable for one catalog record."""
+    """A public callable for one catalog record, whose keyword arguments
+    are the op's attrs and whose docstring is the catalog's definition."""
 
     def _call(x, /, *more, **attrs):
         return call_op(spec, x, *more, **attrs)
 
     _call.__name__ = spec.meta.name
     _call.__qualname__ = spec.meta.name
+    _call.__doc__ = spec.doc or None
     return _call
 
 
