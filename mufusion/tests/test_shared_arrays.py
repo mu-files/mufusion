@@ -176,9 +176,10 @@ def test_chw_array_read_twice_matches_numpy():
 
 
 def _saturate(values, dtype):
-    """Round half up and clamp to ``dtype``'s range, as the integer kernels do."""
+    """Round to nearest, a half to even, and clamp to ``dtype``'s range, as
+    the integer kernels do."""
     top = np.iinfo(dtype).max
-    return np.clip(np.floor(values + np.float32(0.5)), 0, top).astype(dtype)
+    return np.clip(np.rint(values), 0, top).astype(dtype)
 
 
 def _integers(dtype, shape, seed):

@@ -95,11 +95,10 @@ def _converted(x: np.ndarray, src: str, dst: str, dtype: np.dtype) -> np.ndarray
 
 
 def _stored(values: np.ndarray, dtype: np.dtype) -> np.ndarray:
-    """``values`` rounded half away from zero and saturated for an integer
-    ``dtype``, or as they are for a float."""
+    """``values`` rounded to nearest, a half to even, and saturated for an
+    integer ``dtype``, or as they are for a float."""
     if dtype.kind == "u":
-        rounded = np.sign(values) * np.floor(np.abs(values) + 0.5)
-        return np.clip(rounded, 0, np.iinfo(dtype).max)
+        return np.clip(np.rint(values), 0, np.iinfo(dtype).max)
     return values
 
 
@@ -179,7 +178,7 @@ def test_a_float_result_is_not_clamped() -> None:
     assert got[0, 0, 2] == pytest.approx(0.5 + 0.615, abs=1e-6)
 
 
-def test_uint8_primaries_round_half_away_from_zero() -> None:
+def test_uint8_primaries_round_to_nearest() -> None:
     rgb = np.zeros((1, 3, 3), dtype=np.uint8)
     rgb[0, 0, 0] = 255
     rgb[0, 1, 1] = 255

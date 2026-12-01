@@ -40,8 +40,8 @@ def matmul(
     float32 where NumPy's is float64, as for a list of Python floats. A
     result mu does not store, such as int64 from a list of Python ints,
     raises ``NotImplementedError``. The sum is computed in float32. An
-    integer result rounds to nearest, half away from zero, and
-    saturates, where NumPy wraps. A bool array raises
+    integer result rounds to nearest, a half to even as ``np.rint``
+    rounds, and saturates, where NumPy wraps. A bool array raises
     ``NotImplementedError``.
 
     ``fast=True`` is a mu extension: the result keeps the array's dtype,
@@ -256,8 +256,8 @@ def convert_colormodel(
     ``src``'s converts the value range as ``convert_type`` does, so
     ``mu.convert_colormodel(x, "RGB", "YCrCb", dtype=np.float32)`` of a
     ``uint8`` image is the formulas on ``x / 255``. The sum is computed
-    in float32. An integer result rounds to nearest, half away from
-    zero, and saturates. A float16 result is that float32 value rounded
+    in float32. An integer result rounds to nearest, a half to even as
+    ``np.rint`` rounds, and saturates. A float16 result is that float32 value rounded
     to float16.
 
     ``fast``, the default, lets the engine multiply a ``uint8``,

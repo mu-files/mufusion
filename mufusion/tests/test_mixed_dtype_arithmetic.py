@@ -448,7 +448,7 @@ def test_the_dtype_keyword_matches_numpy(name, array_dtype, operand, dtype, reve
     )
     exact = getattr(np, name)(first, second)
     if result.kind == "u":
-        exact = np.clip(np.floor(exact + 0.5), 0, np.iinfo(result).max)
+        exact = np.clip(np.rint(exact), 0, np.iinfo(result).max)
     with np.errstate(over="ignore"):
         want = exact.astype(result)
     assert got.dtype == result

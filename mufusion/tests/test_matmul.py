@@ -133,11 +133,10 @@ _YCBCR = np.array(
 
 
 def _stored(want: np.ndarray, dtype: str) -> np.ndarray:
-    """``want`` stored in ``dtype``: an integer rounded half away from zero
-    and saturated."""
+    """``want`` stored in ``dtype``: an integer rounded to nearest, a half
+    to even, as ``np.rint`` rounds, and saturated."""
     if dtype in ("uint8", "uint16"):
-        rounded = np.sign(want) * np.floor(np.abs(want) + 0.5)
-        return np.clip(rounded, 0, np.iinfo(dtype).max).astype(dtype)
+        return np.clip(np.rint(want), 0, np.iinfo(dtype).max).astype(dtype)
     return want.astype(dtype)
 
 

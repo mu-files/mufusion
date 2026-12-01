@@ -18,6 +18,12 @@
 # position in a table is held inside the table, and a NaN position reads
 # the table's first entry, as a position of 0 does.
 #
+# A result an op computes as a float and stores as an integer is rounded
+# to the nearest integer, a half to the even one, as NumPy's rint rounds.
+# A path of an engine that computes in fixed point may round a half up
+# instead, which a rounding shift does in one instruction; that engine
+# documents which of its paths do.
+#
 # engine_opts, an optional string attr of some ops, is a JSON object
 # keyed by engine name. An engine ignores the keys of other engines and
 # strictly validates its own.
@@ -1522,7 +1528,7 @@ ops:
   # has the input's dtype, or dtype when it is set, such as float32 for a
   # uint8 input and a float matrix, the dtype NumPy gives that pair.
   # Computed in float32 and stored in the result's dtype: an integer
-  # result rounds to nearest, half away from zero, and saturates, and a
+  # result rounds to nearest, a half to even, and saturates, and a
   # float16 result is the float32 sum rounded to float16.
   #
   # offset, when set, has one value per output channel, `columns` in all,
@@ -1598,7 +1604,7 @@ ops:
   # other than the input's converts the value range as convert_dtype
   # does: 255 for uint8, 65535 for uint16 and 1 for a float, with delta
   # that of the result. Computed in float32: an integer result rounds to
-  # nearest, half away from zero, and saturates, and a float16 result is
+  # nearest, a half to even, and saturates, and a float16 result is
   # the float32 value rounded to float16.
   #
   # fast defaults to true. With fast, when the result has the input's
