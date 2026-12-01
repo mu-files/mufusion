@@ -140,40 +140,67 @@ def _stored(want: np.ndarray, dtype: str) -> np.ndarray:
     return want.astype(dtype)
 
 
-@pytest.mark.parametrize(
-    ("dtype", "tolerance"),
-    [("uint8", 1), ("uint16", 10), ("float16", 1e-2), ("float32", 1e-5)],
-)
 @pytest.mark.parametrize("matrix", [_YCBCR, _YCBCR[:, :1]], ids=["3x3", "3x1"])
-def test_fast_keeps_the_image_dtype_within_its_error(
-    dtype: str, tolerance: float, matrix: np.ndarray
+def test_default_precision_of_a_float16_product_is_within_its_error(
+    matrix: np.ndarray,
 ) -> None:
-    image = _image(dtype, 3, shape=(7, 45))
-    got = mu.matmul(mu.Array(image), matrix, fast=True)
-    want = _stored(
-        _times(np, image.astype(np.float64), matrix.astype(np.float64)), dtype
-    )
-    assert got.dtype == np.dtype(dtype)
+    """A float16 array times a float16 matrix is float16 in NumPy, so with
+    ``precision="default"`` the engine may multiply in float16."""
+    image = _image("float16", 3, shape=(7, 45))
+    matrix = matrix.astype(np.float16)
+    got = mu.matmul(mu.Array(image), matrix, precision="default")
+    want = _times(np, image.astype(np.float64), matrix.astype(np.float64))
+    assert got.dtype == np.float16
     assert got.shape == want.shape
     np.testing.assert_allclose(
-        np.asarray(got).astype(np.float64),
-        want.astype(np.float64),
-        rtol=0,
-        atol=tolerance,
+        np.asarray(got).astype(np.float64), want, rtol=0, atol=1e-2
     )
 
 
-def test_fast_sends_the_flag_and_no_dtype() -> None:
-    got = mu.matmul(mu.Array(_image("uint8", 3)), _YCBCR, fast=True)
+def test_precision_is_high_unless_asked() -> None:
+    image = mu.Array(_image("uint8", 3))
+    assert mu.matmul(image, _YCBCR)._node.attrs["precision"] == "high"
+    got = mu.matmul(image, _YCBCR, precision="default")
     assert got._node.op is Op.matmul
-    assert got._node.attrs["fast"] == 1
-    assert "dtype" not in got._node.attrs
+    assert got._node.attrs["precision"] == "default"
 
 
-def test_fast_on_a_bool_image_is_not_implemented() -> None:
+def test_an_unknown_precision_is_rejected() -> None:
+    image = mu.Array(_image("uint8", 3))
+    with pytest.raises(ValueError, match="precision"):
+        mu.matmul(image, _YCBCR, precision="fast")
+
+
+def _product_in(lib, image, matrix, dtype):
+    return lib.matmul(image, matrix, dtype=dtype)
+
+
+@pytest.mark.parametrize(
+    ("src", "dtype"), [("uint8", "float32"), ("float32", "float16")]
+)
+def test_dtype_sets_the_result_dtype(src: str, dtype: str) -> None:
+    image = _image(src, 3)
+    got = _product_in(mu, mu.Array(image), _YCBCR, dtype)
+    want = _product_in(np, image, _YCBCR, dtype)
+    assert got.dtype == want.dtype
+    np.testing.assert_allclose(
+        np.asarray(got).astype(np.float64), want.astype(np.float64), atol=1e-2
+    )
+
+
+def test_dtype_numpy_cannot_cast_to_raises_numpys_error() -> None:
+    """NumPy will not store a float matrix's product in uint8."""
+    image = _image("uint8", 3)
+    with pytest.raises(TypeError) as numpy_error:
+        _product_in(np, image, _YCBCR, "uint8")
+    with pytest.raises(numpy_error.type):
+        _product_in(mu, mu.Array(image), _YCBCR, "uint8")
+
+
+def test_a_bool_image_at_default_precision_is_not_implemented() -> None:
     image = mu.Array(_small_values("bool", (5, 9, 3)))
     with pytest.raises(NotImplementedError, match="bool array"):
-        mu.matmul(image, _YCBCR, fast=True)
+        mu.matmul(image, _YCBCR, precision="default")
 
 
 @pytest.mark.parametrize("dtype", ["uint8", "uint16"])

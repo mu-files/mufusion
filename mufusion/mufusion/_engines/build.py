@@ -618,8 +618,8 @@ def _out_meta_convert_colormodel(x: Any, attrs: Dict[str, Any]) -> Any:
     ``(H, W)``, and a stack ``(N, H, W, 3)`` becomes ``(N, H, W)`` with
     its frames on axis 0. A 3-channel result of gray writes three
     channels last, and of a 3-channel image keeps its layout. The rows,
-    columns, origin, and canvas stay. HSV and HLS, and a 3-channel
-    result of a channels-first image, raise ``NotImplementedError``.
+    columns, origin, and canvas stay. A 3-channel result of a
+    channels-first image raises ``NotImplementedError``.
     """
     src = attrs["src_model"]
     dst = attrs["dst_model"]
@@ -628,11 +628,6 @@ def _out_meta_convert_colormodel(x: Any, attrs: Dict[str, Any]) -> Any:
             f"convert_colormodel of shape {x.shape} is not supported; "
             "pass an (H, W) image or one with a channel axis"
         )
-    for model in (src, dst):
-        if model in ("HSV", "HLS"):
-            raise NotImplementedError(
-                f"convert_colormodel from {src} to {dst} is not supported yet"
-            )
     need = _convert_colormodel_channels(src)
     if x.meta.channels != need:
         noun = "channel" if need == 1 else "channels"

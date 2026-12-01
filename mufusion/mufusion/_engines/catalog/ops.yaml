@@ -130,6 +130,13 @@ enums:
     none: 0
     max_one: 1
     zero_one: 2
+  # How precisely an op that has faster, less precise paths computes:
+  # default lets an engine take them, within the error the engine
+  # documents for each, and high computes the reference result the
+  # op's comment defines.
+  precision:
+    default: 0
+    high: 1
   resize_interpolation:
     auto: 0
     nearest: 1
@@ -1493,10 +1500,14 @@ ops:
         count: 0
 
   # Bayer CFA to RGB. algorithm picks the method (default ea):
-  #   bilinear  DNG SDK bilinear, halo 1.
+  #   bilinear  each missing colour the mean of its two or four nearest
+  #             samples of that colour, halo 1.
   #   ea        Hamilton–Adams, halo 3. RGB clamped to [0, 1].
-  #   ea_fast   OpenCV EA: axis-pick green and bilinear chroma, halo 1.
-  #             RGB clamped to [0, 1].
+  #   ea_fast   Hamilton–Adams with the green edge test alone: green at
+  #             R and B is the mean of the two greens on the flatter
+  #             axis, |W - E| against |N - S| (a tie takes vertical),
+  #             with no colour correction term, and chroma is bilinear;
+  #             equivalent to OpenCV's EA. Halo 1. RGB clamped to [0, 1].
   # cfa_pattern names the colours of the 2×2 block at the first sample of
   # the input's canvas, so a crop that keeps its parent's canvas keeps its
   # parent's pattern.
@@ -1536,13 +1547,14 @@ ops:
   # that is negative before the offset is not saturated to 0 first. Unset,
   # the offset is zero.
   #
-  # fast defaults to false. fast true, when the result has the input's
-  # dtype, lets the engine multiply at the input's depth, which is faster
-  # and less precise: a uint8, uint16 or float16 result may differ from
-  # the float32 sum stored in that dtype. An integer result still
-  # saturates. How far it may differ is documented with each engine. An
-  # engine without such a multiply computes in float32. A float32 input,
-  # or a result in another dtype, is computed in float32.
+  # precision is default when it is not set. With default, when the
+  # result has the input's dtype, the engine may multiply at the input's
+  # depth, which is faster and less precise: a uint8, uint16 or float16
+  # result may differ from the float32 sum stored in that dtype. An
+  # integer result still saturates. How far it may differ is documented
+  # with each engine. An engine without such a multiply computes in
+  # float32. high, a float32 input, or a result in another dtype, is
+  # computed in float32.
   - name: matmul
     id: 63
     inputs:
@@ -1564,9 +1576,10 @@ ops:
         type: string
         count: 1
         optional: true
-      - key: fast
-        type: bool
+      - key: precision
+        type: string
         count: 1
+        enum: precision
         optional: true
       - key: offset
         type: f32_array
@@ -1575,8 +1588,9 @@ ops:
 
   # Convert between the color models named by src_model and dst_model.
   # RGB is sRGB, its curve already in the values, and every matrix is
-  # built from the BT.709 weights Kr = 0.2126, Kb = 0.0722,
-  # Kg = 1 - Kr - Kb = 0.7152, applied to the values as stored.
+  # built from the luma weights of ITU-R BT.709, Kr = 0.2126,
+  # Kb = 0.0722, Kg = 1 - Kr - Kb = 0.7152, applied to the values as
+  # stored.
   #
   # RGB to GRAY drops the channel axis:
   #   Y = 0.2126 R + 0.7152 G + 0.0722 B
@@ -1586,19 +1600,50 @@ ops:
   # (H, W, 3). It is not an inverse of those weights. A one-channel
   # image, (H, W, 1) or (1, H, W), is the same gray input.
   #
-  # YUV is full-range analog YUV, channels Y, U, V:
+  # YUV is full-range analog YUV, channels Y, U, V, with the largest U
+  # and V of the analog color TV systems of ITU-R BT.470, 0.436 and
+  # 0.615 (Wikipedia, "YUV"):
   #   U = 0.436 (B - Y) / (1 - Kb) + delta
   #   V = 0.615 (R - Y) / (1 - Kr) + delta
-  # YCrCb is full-range YCbCr, channels Y, Cr, Cb:
+  # YCrCb is full-range YCbCr, channels Y, Cr, Cb, as JPEG's YCbCr is
+  # (ITU-T T.871), with the weights above:
   #   Cr = (R - Y) / (2 (1 - Kr)) + delta
   #   Cb = (B - Y) / (2 (1 - Kb)) + delta
-  # delta is 128 for uint8, 32768 for uint16 and 0.5 for a float. The
-  # inverse of each subtracts delta and applies the inverse matrix. A
-  # float result is not clamped. A 3-channel result keeps the input's
-  # layout. Between two of GRAY, YUV and YCrCb, the result is the
+  # delta, the center of the chroma's range, is 128 for uint8, as T.871
+  # has it, 32768 for uint16 and 0.5 for a float. The inverse of each
+  # subtracts delta and applies the inverse matrix. A float result is
+  # not clamped. A 3-channel result keeps the input's layout. Between
+  # two of GRAY, YUV and YCrCb, the result is the
   # source's inverse into RGB followed by the forward conversion, with
   # GRAY into RGB the copy above, computed as one matrix and one offset.
-  # HSV and HLS are named and not computed yet.
+  #
+  # HSV, channels H, S, V, is the hexcone model of A. R. Smith, "Color
+  # Gamut Transform Pairs" (SIGGRAPH 1978), and HLS, channels H, L, S,
+  # the double-hexcone model of G. H. Joblove and D. Greenberg, "Color
+  # Spaces for Computer Graphics" (SIGGRAPH 1978); Wikipedia's "HSL and
+  # HSV" gives both. They are computed on RGB in 0 to 1, with max and
+  # min the largest and smallest channel and gap = max - min:
+  #   V = max                 S = gap / V            (HSV)
+  #   L = (max + min) / 2     S = gap / (max + min)        when L < 0.5
+  #                           S = gap / (2 - max - min)    otherwise (HLS)
+  #   H = 60 (G - B) / gap,        + 360 when negative, when max is R
+  #       120 + 60 (B - R) / gap   when max is G
+  #       240 + 60 (R - G) / gap   when max is B
+  # A tie for max takes R, then G. A gap of exactly 0 is gray: H and S
+  # are 0. The formulas hold as written for a channel outside 0 to 1: no
+  # channel is clamped, and a negative max gives a negative S. A NaN in
+  # any channel gives NaN in every channel. The inverse reads H modulo
+  # 360, so a hue of 370 is 10; a NaN or an infinite hue gives NaN. Each
+  # RGB channel is max - gap * clamp(min(k, 4 - k), 0, 1), with k the hue
+  # in sixths of a turn plus 5 for R, 3 for G and 1 for B, modulo 6, and
+  # max and gap from V and V S, or from L + S min(L, 1 - L) and twice
+  # S min(L, 1 - L). The stored H is in half degrees, 0 to 180, for
+  # uint8, so that it fits, as OpenCV stores it; in 65536ths of a turn for uint16, so
+  # 65536 would be 360 degrees, and a hue that rounds to it saturates to
+  # 65535; and in degrees, 0 to 360, for a float. S, V and L
+  # use the dtype's range, as RGB does. Between HSV or HLS and GRAY, YUV,
+  # YCrCb or each other, the result is the source's conversion into
+  # float32 RGB followed by the forward conversion.
   #
   # The result has the input's dtype, or dtype when it is set. A dtype
   # other than the input's converts the value range as convert_dtype
@@ -1607,11 +1652,14 @@ ops:
   # nearest, a half to even, and saturates, and a float16 result is
   # the float32 value rounded to float16.
   #
-  # fast defaults to true. With fast, when the result has the input's
-  # dtype, an engine may multiply a uint8, uint16 or float16 image at its
-  # own depth, as matmul's fast does, so the result may differ from the
-  # float32 one; an integer result still saturates. How far it may
-  # differ is documented with each engine.
+  # precision is default when it is not set. With default, when the
+  # result has the input's dtype, an engine may compute a uint8, uint16
+  # or float16 image at a lower precision than float32: a matrix model's
+  # multiply at the image's own depth, as matmul's default does, and HSV
+  # or HLS in a narrower float. So the result may differ from the float32
+  # one; an integer result still saturates. How far it may differ is
+  # documented with each engine. With high, the result is the float32
+  # one.
   #
   # The same model on both sides is not a node: the caller returns the
   # input converted to dtype.
@@ -1637,9 +1685,10 @@ ops:
         type: string
         count: 1
         optional: true
-      - key: fast
-        type: bool
+      - key: precision
+        type: string
         count: 1
+        enum: precision
         optional: true
 
   # Each sample read from the table lut, of n entries, with linear
@@ -1779,8 +1828,8 @@ ops:
 
   # DNG linearization: subtract BlackLevel (a black_repeat_rows ×
   # black_repeat_cols pattern per sample, plus the optional per-column and
-  # per-row deltas), then scale by WhiteLevel. The DNG SDK applies the same
-  # tags to CFA and LinearRaw images, so cfa_normalize_raw and
+  # per-row deltas), then scale by WhiteLevel. The DNG specification
+  # applies the same tags to CFA and LinearRaw images, so cfa_normalize_raw and
   # rgb_normalize_raw take the same attrs and share one kernel.
   # rgb_normalize_raw is for three-channel LinearRaw; monochrome LinearRaw
   # uses cfa_normalize_raw, whose kernel does not depend on the CFA
@@ -1865,6 +1914,10 @@ ops:
   # (hue_shift_deg, sat_scale, val_scale). A pixel with a NaN sample has
   # a NaN hue, saturation and value; it reads the table's first entry on
   # each axis, and its result is NaN in every sample.
+  #
+  # precision is default when it is not set. With default, an engine may
+  # read the map through a faster approximation, within the error it
+  # documents. With high, the result is the DNG bilinear lookup.
   - name: rgb_apply_hue_sat_map
     id: 74
     is_rgb: true
@@ -1883,6 +1936,11 @@ ops:
       - key: sat_divs
         type: i32
         count: 1
+      - key: precision
+        type: string
+        count: 1
+        enum: precision
+        optional: true
       - key: engine_opts
         type: string
         count: 1
@@ -1894,7 +1952,8 @@ ops:
   # value-major: [val][hue][sat][3] of (hue_shift_deg, sat_scale, val_scale)
   # — note value is the outermost axis in the data even though it is the
   # third entry of the DNG dims tag. A NaN sample is read as in
-  # rgb_apply_hue_sat_map.
+  # rgb_apply_hue_sat_map. precision is too, with the DNG trilinear
+  # lookup for high.
   - name: rgb_apply_hue_sat_val_map
     id: 75
     is_rgb: true
@@ -1916,6 +1975,11 @@ ops:
       - key: val_divs
         type: i32
         count: 1
+      - key: precision
+        type: string
+        count: 1
+        enum: precision
+        optional: true
       - key: engine_opts
         type: string
         count: 1

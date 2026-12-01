@@ -14,6 +14,7 @@ from .._engines import ops as catalog
 from .._engines.build import emit
 from .._meta import _meta_from_shape, supported_dtype
 from .._operands import _is_bool
+from ._catalog_doc import with_catalog_definition
 from .axes import moveaxis
 from .fill import _emit_fill
 
@@ -24,8 +25,13 @@ _MATMUL_MAX_CHANNELS = 32
 _MATMUL_SIGNATURE = "(n?,k),(k,m?)->(n?,m?)"
 
 
+@with_catalog_definition(catalog.matmul)
 def matmul(
-    x1: ArrayLike | Sequence[Any], x2: ArrayLike | Sequence[Any], *, fast: bool = False
+    x1: ArrayLike | Sequence[Any],
+    x2: ArrayLike | Sequence[Any],
+    *,
+    dtype: DTypeLike | None = None,
+    precision: str = "high",
 ) -> "Array":
     """NumPy's ``matmul``: ``x1 @ x2``, for a per-pixel channel transform.
 
@@ -44,14 +50,41 @@ def matmul(
     rounds, and saturates, where NumPy wraps. A bool array raises
     ``NotImplementedError``.
 
-    ``fast=True`` is a mu extension: the result keeps the array's dtype,
-    and the multiply may run at that depth, faster and less precise than
-    in float32.
+    ``dtype`` is NumPy's: the result's dtype, where NumPy's casting rule
+    allows it, and NumPy's error where it does not, as for a ``uint8``
+    result of a float matrix.
+
+    ``precision`` is a mu extension, ``"high"`` or ``"default"``.
+    ``"high"``, the default here so that the result is NumPy's,
+    computes in float32. ``"default"`` lets the engine multiply a
+    ``uint8``, ``uint16`` or ``float16`` array at its own depth when the
+    result has the array's dtype, which is faster and less precise; on
+    the core engine a ``uint8`` result is within one code of the float32
+    result, a ``uint16`` result within 13 codes, and a ``float16`` result
+    within 0.002.
+
+    The array and the matrix become the catalog op defined below, with
+    no ``offset``, and ``precision`` set on it.
     """
+    precision = _precision(precision)
     if _matmul_array_is_second(x1, x2):
-        return _matmul_matrix_first(_matmul_constant(x1, 0), x2, fast)
+        return _matmul_matrix_first(_matmul_constant(x1, 0), x2, dtype, precision)
     array = x1 if isinstance(x1, Array) else Array(np.asarray(x1))
-    return _matmul_array_first(array, _matmul_constant(x2, 1), fast)
+    return _matmul_array_first(array, _matmul_constant(x2, 1), dtype, precision)
+
+
+_PRECISIONS = ("default", "high")
+
+
+def _precision(precision: Any) -> str:
+    """``precision`` checked against the catalog's names."""
+    if not isinstance(precision, str):
+        raise TypeError(f"precision must be a str, got {precision!r}")
+    if precision not in _PRECISIONS:
+        raise ValueError(
+            f"precision must be one of {list(_PRECISIONS)}, got {precision!r}"
+        )
+    return precision
 
 
 def _is_lazy(operand: Any) -> bool:
@@ -94,9 +127,11 @@ def _matmul_constant(operand: Any, index: int) -> np.ndarray:
     return matrix
 
 
-def _matmul_array_first(array: "Array", matrix: np.ndarray, fast: bool) -> "Array":
-    """``array @ matrix``: each pixel's channels times ``matrix``. With
-    ``fast`` the result has ``array``'s dtype."""
+def _matmul_array_first(
+    array: "Array", matrix: np.ndarray, dtype: DTypeLike | None, precision: str
+) -> "Array":
+    """``array @ matrix``: each pixel's channels times ``matrix``, in
+    NumPy's result dtype or ``dtype``."""
     meta = array.meta
     input_channels = array.shape[-1]
     if matrix.shape[0] != input_channels:
@@ -111,9 +146,7 @@ def _matmul_array_first(array: "Array", matrix: np.ndarray, fast: bool) -> "Arra
             "use np.dot(x.realize(), matrix)"
         )
     columns = matrix.shape[1] if matrix.ndim == 2 else 1
-    dtype = _matmul_result_dtype(array.dtype, matrix.dtype)
-    if fast:
-        dtype = array.dtype
+    dtype = _matmul_result_dtype(array.dtype, matrix.dtype, dtype)
     out_shape = array.shape[:-1] + ((columns,) if matrix.ndim == 2 else ())
     # A stack whose channels are summed away is (N, H, W): mono frames.
     out_channel_axis = 0 if len(out_shape) == 3 and meta.ndim == 4 else None
@@ -138,11 +171,9 @@ def _matmul_array_first(array: "Array", matrix: np.ndarray, fast: bool) -> "Arra
         # The kernels run a row at a time, so a list of pixels is one row.
         pixels_shape = (1, meta.size // input_channels, input_channels)
     pixels = _reshape_layout(array, pixels_shape)
-    attrs: dict[str, Any] = {}
+    attrs: dict[str, Any] = {"precision": precision}
     if dtype != array.dtype:
         attrs["dtype"] = dtype.name
-    if fast:
-        attrs["fast"] = True
     out = emit(
         catalog.matmul,
         pixels,
@@ -153,15 +184,24 @@ def _matmul_array_first(array: "Array", matrix: np.ndarray, fast: bool) -> "Arra
     return _reshape_layout(out, out_shape, out_channel_axis)
 
 
-def _matmul_result_dtype(array_dtype: np.dtype, matrix_dtype: np.dtype) -> np.dtype:
+def _matmul_result_dtype(
+    array_dtype: np.dtype, matrix_dtype: np.dtype, requested: DTypeLike | None = None
+) -> np.dtype:
     """The dtype mu stores for an array of ``array_dtype`` times a matrix
-    of ``matrix_dtype``: NumPy's, with float32 for float64."""
+    of ``matrix_dtype``, with NumPy's ``dtype=`` ``requested``: NumPy's,
+    with float32 for float64. NumPy's own matmul of one-element stand-ins
+    decides it, so a ``requested`` dtype NumPy's casting rule rejects
+    raises NumPy's error."""
     if _is_bool(array_dtype):
         raise NotImplementedError(
             "matmul of a bool array is not supported; "
             "convert it with x.astype(np.uint8) or x.astype(np.float32)"
         )
-    dtype = np.result_type(array_dtype, matrix_dtype)
+    if requested is None:
+        dtype = np.result_type(array_dtype, matrix_dtype)
+    else:
+        stand_ins = (np.zeros((1, 1), array_dtype), np.zeros((1, 1), matrix_dtype))
+        dtype = np.matmul(*stand_ins, dtype=requested).dtype
     if dtype == np.float64:
         return np.dtype(np.float32)
     try:
@@ -175,7 +215,9 @@ def _matmul_result_dtype(array_dtype: np.dtype, matrix_dtype: np.dtype) -> np.dt
         ) from None
 
 
-def _matmul_matrix_first(matrix: np.ndarray, array: "Array", fast: bool) -> "Array":
+def _matmul_matrix_first(
+    matrix: np.ndarray, array: "Array", dtype: DTypeLike | None, precision: str
+) -> "Array":
     """``matrix @ array``. NumPy sums over ``array``'s second-to-last axis,
     which is a spatial axis unless ``array`` is 1D, so only a 1D ``array``
     is supported: ``matrix @ v`` is ``v @ matrix.T``."""
@@ -196,7 +238,7 @@ def _matmul_matrix_first(matrix: np.ndarray, array: "Array", fast: bool) -> "Arr
             f"signature {_MATMUL_SIGNATURE} (size {array.shape[0]} is different from "
             f"{matrix.shape[1]})"
         )
-    return _matmul_array_first(array, matrix.T, fast)
+    return _matmul_array_first(array, matrix.T, dtype, precision)
 
 
 def _color_model_name(value: Any, key: str) -> str:
@@ -210,64 +252,37 @@ def _color_model_name(value: Any, key: str) -> str:
     return value
 
 
+@with_catalog_definition(catalog.convert_colormodel)
 def convert_colormodel(
     src: ArrayLike,
     src_model: str,
     dst_model: str,
     dtype: DTypeLike | None = None,
-    fast: bool = True,
+    precision: str = "default",
 ) -> "Array":
     """Convert ``src`` from the color model ``src_model`` to ``dst_model``.
 
     ``mu.convert_colormodel(x, "RGB", "YCrCb")``. The names are ``RGB``,
-    ``GRAY``, ``YUV``, ``YCrCb``, ``HSV``, and ``HLS``. ``RGB`` is sRGB,
-    its curve already in the values, and every matrix is built from the
-    BT.709 weights ``Kr = 0.2126``, ``Kb = 0.0722``,
-    ``Kg = 1 - Kr - Kb = 0.7152``, applied to the values as stored.
-    OpenCV's ``cvtColor`` uses the BT.601 weights ``0.299, 0.587,
-    0.114`` instead, with the same offsets, ranges and rounding.
-
-    RGB to gray drops the channel axis::
-
-        Y = 0.2126 R + 0.7152 G + 0.0722 B
-
-    An ``(H, W, 3)`` or ``(3, H, W)`` image becomes ``(H, W)``, and a
-    stack ``(N, H, W, 3)`` becomes ``(N, H, W)``. Gray to RGB writes
-    that channel into R, G, and B, so an ``(H, W)`` image becomes
-    ``(H, W, 3)``. It is not an inverse of the weights. ``(H, W, 1)``
-    and ``(1, H, W)`` are the same gray input.
-
-    YUV is full-range analog YUV, channels Y, U, V, and YCrCb is
-    full-range YCbCr, channels Y, Cr, Cb::
-
-        U  = 0.436 (B - Y) / (1 - Kb) + delta
-        V  = 0.615 (R - Y) / (1 - Kr) + delta
-        Cr = (R - Y) / (2 (1 - Kr)) + delta
-        Cb = (B - Y) / (2 (1 - Kb)) + delta
-
-    ``delta`` is 128 for ``uint8``, 32768 for ``uint16`` and 0.5 for a
-    float, as OpenCV centers the chroma. The inverse subtracts ``delta``
-    and applies the inverse matrix. A float result is not clamped: red's
-    V is 1.115. Between two of GRAY, YUV and YCrCb, the result is the
-    inverse into RGB and then the forward conversion, as one matrix.
-    HSV and HLS are named and not computed yet.
-
-    The result has ``src``'s dtype, or ``dtype``. A ``dtype`` other than
-    ``src``'s converts the value range as ``convert_type`` does, so
+    ``GRAY``, ``YUV``, ``YCrCb``, ``HSV``, and ``HLS``. The arguments
+    are the attrs of the catalog op defined below, which gives each
+    model's formulas, its ranges and how a result is rounded. ``dtype``
+    is any dtype ``mu.Array`` stores, and a different one converts the
+    value range as ``convert_type`` does, so
     ``mu.convert_colormodel(x, "RGB", "YCrCb", dtype=np.float32)`` of a
-    ``uint8`` image is the formulas on ``x / 255``. The sum is computed
-    in float32. An integer result rounds to nearest, a half to even as
-    ``np.rint`` rounds, and saturates. A float16 result is that float32 value rounded
-    to float16.
+    ``uint8`` image is the formulas on ``x / 255``. An integer result
+    rounds as ``np.rint`` does.
 
-    ``fast``, the default, lets the engine multiply a ``uint8``,
-    ``uint16`` or ``float16`` image at its own depth when the result
-    keeps ``src``'s dtype, which is faster and less precise. On the
-    core engine a ``uint8`` result is within one code of the exact
-    value rounded, a ``uint16`` result within 13 codes, and a
-    ``float16`` result within 0.002. ``fast=False`` computes in float32
-    and rounds once. A ``float32`` image, or a ``dtype`` other than
-    ``src``'s, computes in float32 either way.
+    OpenCV's ``cvtColor`` builds GRAY, YUV and YCrCb from the BT.601
+    weights ``0.299, 0.587, 0.114``, where mu uses BT.709's, with the
+    same offsets, ranges and rounding.
+
+    ``precision`` is ``"default"`` or ``"high"``. With ``"default"``, on
+    the core engine, a matrix model's ``uint8`` result is within one
+    code of the exact value rounded, a ``uint16`` result within 13
+    codes, and a ``float16`` result within 0.002; HSV and HLS of a
+    ``uint8`` image run in float16 on a CPU with float16 arithmetic,
+    within one code of the float32 result. A ``float32`` image, or a
+    ``dtype`` other than ``src``'s, computes in float32 either way.
 
     ``uint8``, ``uint16``, ``float16``, and ``float32`` run. A bool
     raises ``NotImplementedError``. The same name on both sides returns
@@ -295,7 +310,7 @@ def convert_colormodel(
         and array.meta.channels == 3
     ):
         array = moveaxis(array, 0, -1)
-    attrs: dict[str, Any] = {"fast": bool(fast)}
+    attrs: dict[str, Any] = {"precision": _precision(precision)}
     if out_dtype != array.dtype:
         attrs["dtype"] = out_dtype.name
     return emit(

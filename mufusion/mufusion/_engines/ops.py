@@ -120,6 +120,8 @@ class CatalogOp:
     ``dtype:<name>``, or ``attr:<key>``. ``channels`` is ``same``,
     ``n:<count>``, or ``attr:<key>``. ``geometry`` names the result-meta
     policy, or is ``None`` when the result keeps input 0's shape.
+    ``doc`` is the catalog's comment on the op, what it computes, or
+    ``""`` when the op has none of its own.
     """
 
     meta: OpMeta
@@ -130,6 +132,7 @@ class CatalogOp:
     dtype: str
     channels: str
     geometry: str | None
+    doc: str = ""
 
     def writes_input_meta(self) -> bool:
         """True when the result of matching inputs, with no attrs, is
@@ -176,6 +179,26 @@ add_scalar = CatalogOp(
     dtype="attr:dtype|same",
     channels="same",
     geometry=None,
+    doc="""\
+Arithmetic with a constant: x + value, x - value, x * value, x / value.
+value holds one number for every sample, or one per channel. With
+per_frame: true it holds one number per frame instead, used for every
+channel of that frame. Integer results are rounded to the nearest
+integer and saturate to the dtype's range, where NumPy wraps them;
+every engine saturates. The exception is that div_scalar
+writes float32 for an integer input. reverse: true computes value - x
+and value / x.
+
+Every op with a constant, add_scalar to maximum_scalar, takes an
+optional dtype, as NumPy's ufuncs do: the result dtype, where the
+caller names one or the constant's own dtype makes NumPy's result
+wider than the input, as uint8 with 2.5 or with a uint16 constant.
+Each sample is cast to dtype, keeping its value, and the op is
+computed there as on an input of that dtype. dtype holds every value
+of the input, and for div_scalar it is a float. Without it, the
+result dtype is the input's, or for div_scalar float32 for an integer
+or bool input. A bool sample is 0 or 1, and a bool input other than
+to div_scalar takes a numeric dtype.""",
 )
 
 sub_scalar = CatalogOp(
@@ -318,6 +341,12 @@ floor_div_scalar = CatalogOp(
     dtype="attr:dtype|same",
     channels="same",
     geometry=None,
+    doc="""\
+x // value, the quotient toward negative infinity. The result has the
+input's dtype, or dtype. An integer division by zero writes 0. A
+float division
+by zero writes a signed infinity, 0/0 and an infinite dividend over a
+finite divisor are NaN, and -0 keeps its sign. reverse puts value first.""",
 )
 
 minimum_scalar = CatalogOp(
@@ -349,6 +378,12 @@ minimum_scalar = CatalogOp(
     dtype="attr:dtype|same",
     channels="same",
     geometry=None,
+    doc="""\
+The smaller of each sample and value. The result has the input's
+dtype, or dtype.
+A NaN on either side gives NaN. Which NaN, and which zero where both
+are zero, is not specified, but a sample gets the same result
+wherever it falls in the array.""",
 )
 
 maximum_scalar = CatalogOp(
@@ -380,6 +415,12 @@ maximum_scalar = CatalogOp(
     dtype="attr:dtype|same",
     channels="same",
     geometry=None,
+    doc="""\
+The larger of each sample and value. The result has the input's
+dtype, or dtype.
+A NaN on either side gives NaN. Which NaN, and which zero where both
+are zero, is not specified, but a sample gets the same result
+wherever it falls in the array.""",
 )
 
 add = CatalogOp(
@@ -400,6 +441,22 @@ add = CatalogOp(
     dtype="attr:dtype|promoted",
     channels="same",
     geometry="broadcast",
+    doc="""\
+Arithmetic between two arrays: a + b, a - b, a * b, a / b. The inputs
+broadcast as in NumPy: each input's frames, rows, columns, and
+channels match the output's, or are 1 and are read at index 0 for
+every output index. The inputs may have different dtypes. The result
+has NumPy's promotion of the two, and each sample is computed on the
+input samples cast to that dtype, keeping their values. Integer
+results are rounded to the nearest integer and saturate to the
+dtype's range, where NumPy wraps them; every engine saturates. divide
+writes float32 when the promoted dtype is an integer or bool. A bool
+sample is 0 or 1, and bool with another dtype promotes to that dtype;
+two bool inputs other than to divide and hypot take a numeric dtype.
+
+add through hypot take an optional dtype, as NumPy's ufuncs do: the
+result dtype, which then replaces the promoted dtype above. It holds
+every value of both inputs, and for divide and hypot it is a float.""",
 )
 
 subtract = CatalogOp(
@@ -480,6 +537,12 @@ floor_divide = CatalogOp(
     dtype="attr:dtype|promoted",
     channels="same",
     geometry="broadcast",
+    doc="""\
+x1 // x2, the quotient toward negative infinity, broadcast and
+promoted as divide is. The result has the promoted dtype, or dtype.
+An integer division by zero writes 0. A float division by zero writes
+a signed infinity, 0/0 and an infinite dividend over a finite divisor
+are NaN, and -0 keeps its sign.""",
 )
 
 minimum = CatalogOp(
@@ -500,6 +563,12 @@ minimum = CatalogOp(
     dtype="attr:dtype|promoted",
     channels="same",
     geometry="broadcast",
+    doc="""\
+The smaller of each pair, broadcast and promoted as add is. The
+result has the promoted dtype, or dtype. A NaN on either side gives
+NaN. Which NaN, and which zero where both are zero, is not
+specified, but a sample gets the same result wherever it falls in
+the array.""",
 )
 
 maximum = CatalogOp(
@@ -520,6 +589,12 @@ maximum = CatalogOp(
     dtype="attr:dtype|promoted",
     channels="same",
     geometry="broadcast",
+    doc="""\
+The larger of each pair, broadcast and promoted as add is. The
+result has the promoted dtype, or dtype. A NaN on either side gives
+NaN. Which NaN, and which zero where both are zero, is not
+specified, but a sample gets the same result wherever it falls in
+the array.""",
 )
 
 logical_and = CatalogOp(
@@ -531,6 +606,13 @@ logical_and = CatalogOp(
     dtype="dtype:bool",
     channels="same",
     geometry="broadcast",
+    doc="""\
+Nonzero is true, including NaN and inf. +0 and -0 are false. The
+inputs may have different dtypes, and each sample is tested at its
+own input's dtype. The result is bool. The inputs broadcast as in
+NumPy: each input's
+frames, rows, columns, and channels match the output's, or are 1
+and are read at index 0 for every output index.""",
 )
 
 logical_or = CatalogOp(
@@ -564,6 +646,9 @@ logical_not = CatalogOp(
     dtype="dtype:bool",
     channels="same",
     geometry=None,
+    doc="""\
+Nonzero is false, including NaN and inf. +0 and -0 are true. The
+result is bool.""",
 )
 
 bitwise_and = CatalogOp(
@@ -584,6 +669,18 @@ bitwise_and = CatalogOp(
     dtype="attr:dtype|promoted",
     channels="same",
     geometry="broadcast",
+    doc="""\
+The bits of the two inputs. The inputs may have different dtypes: the
+result has NumPy's promotion of the two, and each sample is computed
+on the input samples cast to that dtype, keeping their values. A bool
+is 0 or 1, and bool with an integer promotes to the integer. The
+inputs broadcast as in NumPy: each input's frames, rows, columns, and
+channels match the output's, or are 1 and are read at index 0 for
+every output index.
+
+The optional dtype is the result dtype, as NumPy's ufuncs take it,
+which then replaces the promoted dtype. It holds every value of both
+inputs.""",
 )
 
 bitwise_or = CatalogOp(
@@ -635,6 +732,9 @@ bitwise_not = CatalogOp(
     dtype="same",
     channels="same",
     geometry=None,
+    doc="""\
+The complement of an integer: every bit flips, and the result has
+the input's dtype. A bool exchanges 0 and 1.""",
 )
 
 left_shift = CatalogOp(
@@ -655,6 +755,13 @@ left_shift = CatalogOp(
     dtype="attr:dtype|promoted",
     channels="same",
     geometry="broadcast",
+    doc="""\
+The first input's bits shifted by the second input's samples. Bits
+that leave the result's dtype are discarded, and a count greater than
+or equal to its width stores 0. The inputs promote, broadcast, and
+take an optional dtype as bitwise_and's do. The result is an
+integer: a bool beside an integer is 0 or 1, and two bools have no
+result, where NumPy's is int8.""",
 )
 
 right_shift = CatalogOp(
@@ -686,6 +793,8 @@ bitwise_count = CatalogOp(
     dtype="dtype:uint8",
     channels="same",
     geometry=None,
+    doc="""\
+The number of set bits in each sample, written as uint8.""",
 )
 
 sqrt = CatalogOp(
@@ -697,6 +806,10 @@ sqrt = CatalogOp(
     dtype="float_holding_input",
     channels="same",
     geometry=None,
+    doc="""\
+The square root of each sample. A negative sample is NaN. A float16 or
+float32 input keeps its dtype. A bool or uint8 input gives float16, and
+a uint16 input gives float32.""",
 )
 
 cbrt = CatalogOp(
@@ -708,6 +821,11 @@ cbrt = CatalogOp(
     dtype="float_holding_input",
     channels="same",
     geometry=None,
+    doc="""\
+The cube root of each sample. A negative sample keeps its sign, so
+the cube root of -8 is -2. -0 gives -0. An infinity keeps its sign,
+and a NaN stays NaN. A float16 or float32 input keeps its dtype. A
+bool or uint8 input gives float16, and a uint16 input gives float32.""",
 )
 
 sin = CatalogOp(
@@ -719,6 +837,10 @@ sin = CatalogOp(
     dtype="float_holding_input",
     channels="same",
     geometry=None,
+    doc="""\
+The sine of each sample, with the angle in radians. An infinite sample
+is NaN. A float16 or float32 input keeps its dtype. A bool or uint8
+input gives float16, and a uint16 input gives float32.""",
 )
 
 cos = CatalogOp(
@@ -730,6 +852,10 @@ cos = CatalogOp(
     dtype="float_holding_input",
     channels="same",
     geometry=None,
+    doc="""\
+The cosine of each sample, with the angle in radians. An infinite
+sample is NaN. A float16 or float32 input keeps its dtype. A bool or
+uint8 input gives float16, and a uint16 input gives float32.""",
 )
 
 tan = CatalogOp(
@@ -741,6 +867,10 @@ tan = CatalogOp(
     dtype="float_holding_input",
     channels="same",
     geometry=None,
+    doc="""\
+The tangent of each sample, with the angle in radians. An infinite
+sample is NaN. A float16 or float32 input keeps its dtype. A bool or
+uint8 input gives float16, and a uint16 input gives float32.""",
 )
 
 arcsin = CatalogOp(
@@ -752,6 +882,10 @@ arcsin = CatalogOp(
     dtype="float_holding_input",
     channels="same",
     geometry=None,
+    doc="""\
+The inverse sine of each sample, in radians in [-pi/2, pi/2]. A sample
+outside [-1, 1] is NaN. A float16 or float32 input keeps its dtype. A
+bool or uint8 input gives float16, and a uint16 input gives float32.""",
 )
 
 arccos = CatalogOp(
@@ -763,6 +897,10 @@ arccos = CatalogOp(
     dtype="float_holding_input",
     channels="same",
     geometry=None,
+    doc="""\
+The inverse cosine of each sample, in radians in [0, pi]. A sample
+outside [-1, 1] is NaN. A float16 or float32 input keeps its dtype. A
+bool or uint8 input gives float16, and a uint16 input gives float32.""",
 )
 
 arctan = CatalogOp(
@@ -774,6 +912,11 @@ arctan = CatalogOp(
     dtype="float_holding_input",
     channels="same",
     geometry=None,
+    doc="""\
+The inverse tangent of each sample, in radians in [-pi/2, pi/2]. +inf
+gives pi/2 and -inf gives -pi/2. A float16 or float32 input keeps its
+dtype. A bool or uint8 input gives float16, and a uint16 input gives
+float32.""",
 )
 
 exp = CatalogOp(
@@ -785,6 +928,11 @@ exp = CatalogOp(
     dtype="float_holding_input",
     channels="same",
     geometry=None,
+    doc="""\
+e raised to each sample. +inf gives inf, -inf gives 0, and a NaN stays
+NaN. A large positive overflows to inf, and a large negative underflows
+to 0. A float16 or float32 input keeps its dtype. A bool or uint8 input
+gives float16, and a uint16 input gives float32.""",
 )
 
 exp2 = CatalogOp(
@@ -796,6 +944,11 @@ exp2 = CatalogOp(
     dtype="float_holding_input",
     channels="same",
     geometry=None,
+    doc="""\
+2 raised to each sample. An integer sample is that power of two, until
+it overflows. +inf gives inf, -inf gives 0, and a NaN stays NaN. A
+float16 or float32 input keeps its dtype. A bool or uint8 input gives
+float16, and a uint16 input gives float32.""",
 )
 
 expm1 = CatalogOp(
@@ -807,6 +960,11 @@ expm1 = CatalogOp(
     dtype="float_holding_input",
     channels="same",
     geometry=None,
+    doc="""\
+e raised to each sample, minus one. 0 and -0 give 0 with the same sign.
++inf gives inf, -inf gives -1, and a NaN stays NaN. A float16 or float32
+input keeps its dtype. A bool or uint8 input gives float16, and a uint16
+input gives float32.""",
 )
 
 log = CatalogOp(
@@ -818,6 +976,11 @@ log = CatalogOp(
     dtype="float_holding_input",
     channels="same",
     geometry=None,
+    doc="""\
+The natural logarithm of each sample. A negative sample and -inf are
+NaN. 0 and -0 give -inf. +inf gives inf, and a NaN stays NaN. A float16
+or float32 input keeps its dtype. A bool or uint8 input gives float16,
+and a uint16 input gives float32.""",
 )
 
 log2 = CatalogOp(
@@ -829,6 +992,12 @@ log2 = CatalogOp(
     dtype="float_holding_input",
     channels="same",
     geometry=None,
+    doc="""\
+The base-2 logarithm of each sample. A positive power of two is that
+integer. A negative sample and -inf are NaN. 0 and -0 give -inf. +inf
+gives inf, and a NaN stays NaN. A float16 or float32 input keeps its
+dtype. A bool or uint8 input gives float16, and a uint16 input gives
+float32.""",
 )
 
 log10 = CatalogOp(
@@ -840,6 +1009,11 @@ log10 = CatalogOp(
     dtype="float_holding_input",
     channels="same",
     geometry=None,
+    doc="""\
+The base-10 logarithm of each sample. A negative sample and -inf are
+NaN. 0 and -0 give -inf. +inf gives inf, and a NaN stays NaN. A float16
+or float32 input keeps its dtype. A bool or uint8 input gives float16,
+and a uint16 input gives float32.""",
 )
 
 log1p = CatalogOp(
@@ -851,6 +1025,11 @@ log1p = CatalogOp(
     dtype="float_holding_input",
     channels="same",
     geometry=None,
+    doc="""\
+The natural logarithm of one plus each sample. 0 and -0 give 0 with the
+same sign. -1 gives -inf. A sample below -1 is NaN. +inf gives inf, and
+a NaN stays NaN. A float16 or float32 input keeps its dtype. A bool or
+uint8 input gives float16, and a uint16 input gives float32.""",
 )
 
 rint = CatalogOp(
@@ -862,6 +1041,10 @@ rint = CatalogOp(
     dtype="float_holding_input",
     channels="same",
     geometry=None,
+    doc="""\
+Each sample rounded to the nearest integer, and a half rounded to the
+even integer. A float16 or float32 input keeps its dtype. A bool or
+uint8 input gives float16, and a uint16 input gives float32.""",
 )
 
 floor = CatalogOp(
@@ -873,6 +1056,9 @@ floor = CatalogOp(
     dtype="same",
     channels="same",
     geometry=None,
+    doc="""\
+Each sample rounded toward negative infinity. The result has the
+input's dtype. A bool or integer sample is unchanged.""",
 )
 
 ceil = CatalogOp(
@@ -884,6 +1070,9 @@ ceil = CatalogOp(
     dtype="same",
     channels="same",
     geometry=None,
+    doc="""\
+Each sample rounded toward positive infinity. The result has the
+input's dtype. A bool or integer sample is unchanged.""",
 )
 
 trunc = CatalogOp(
@@ -895,6 +1084,9 @@ trunc = CatalogOp(
     dtype="same",
     channels="same",
     geometry=None,
+    doc="""\
+Each sample rounded toward zero. The result has the input's dtype. A
+bool or integer sample is unchanged, and trunc of -0 is -0.""",
 )
 
 abs = CatalogOp(
@@ -906,6 +1098,10 @@ abs = CatalogOp(
     dtype="same",
     channels="same",
     geometry=None,
+    doc="""\
+The absolute value of each sample. The result has the input's dtype.
+A bool or integer sample is unchanged. -0 becomes +0, and a NaN stays
+a NaN.""",
 )
 
 negative = CatalogOp(
@@ -917,6 +1113,10 @@ negative = CatalogOp(
     dtype="same",
     channels="same",
     geometry=None,
+    doc="""\
+Each sample with its sign flipped. The result has the input's dtype.
++0 becomes -0 and -0 becomes +0. A NaN keeps a flipped sign bit. An
+integer result saturates, so a uint8 or uint16 sample becomes 0.""",
 )
 
 round = CatalogOp(
@@ -936,6 +1136,14 @@ round = CatalogOp(
     dtype="same",
     channels="same",
     geometry=None,
+    doc="""\
+Each sample rounded to `decimals` places after the decimal point, or
+to the left of it when `decimals` is negative. A half rounds to the
+even integer. The result has the input's dtype. A float16 or float32
+sample is scaled by a power of ten in that dtype. An integer sample
+with a negative `decimals` is scaled in float64, and a result that
+does not fit the dtype wraps. An integer sample with a non-negative
+`decimals` is unchanged.""",
 )
 
 hypot = CatalogOp(
@@ -956,6 +1164,13 @@ hypot = CatalogOp(
     dtype="attr:dtype|float_holding_promoted",
     channels="same",
     geometry="broadcast",
+    doc="""\
+sqrt(x1*x1 + x2*x2) for each pair of samples, scaled so a finite pair
+does not overflow. The inputs broadcast and promote as add does. The
+result has the narrowest float that holds the promoted dtype, as in
+NumPy: float16 for uint8, float32 for uint16, and a float stays
+itself, or the float dtype names. Each sample is computed on the
+inputs cast to that float.""",
 )
 
 power = CatalogOp(
@@ -982,6 +1197,32 @@ power = CatalogOp(
     dtype="attr:dtype|promoted",
     channels="same",
     geometry="broadcast",
+    doc="""\
+base ** exponent for each pair of samples. The inputs broadcast and
+promote as add does: each input's frames, rows, columns, and channels
+match the output's, or are 1 and are read at index 0 for every output
+index, and the result has NumPy's promotion of the two dtypes, or the
+dtype `dtype` names, which holds both. Each sample is computed on the
+inputs cast to the result's dtype; a bool is 0 or 1. Two bools have no
+result: NumPy's is int8.
+
+An integer power ignores fast and wraps in the dtype. 0 ** 0 is 1,
+and an exponent of 0 is 1 for every base.
+
+fast defaults to false, the real power. An exponent of 0 is 1 for
+every base, including NaN and infinity, and a base of 1 is 1 for
+every exponent. A negative base raised to a value that is not an
+integer is NaN. A negative base raised to an integer-valued exponent
+keeps the sign of an odd exponent. A zero raised to a negative
+exponent is infinity, and a negative zero keeps the sign when the
+exponent is an odd integer.
+
+fast true is faster and less accurate. A float power then is
+exp2(exponent * log2(base)), computed in float32. It does not support
+a negative base: the result is NaN, including when the exponent is an
+integer. An exponent of 0 is 1 for a positive finite base and NaN
+otherwise. A base of 1 raised to a non-finite exponent is NaN, and a
+negative zero loses its sign.""",
 )
 
 arctan2 = CatalogOp(
@@ -1002,6 +1243,14 @@ arctan2 = CatalogOp(
     dtype="attr:dtype|float_holding_promoted",
     channels="same",
     geometry="broadcast",
+    doc="""\
+The signed angle in radians, in [-pi, pi], from the positive x-axis to
+(input 1, input 0), as NumPy's arctan2(x1, x2). The inputs broadcast
+and promote as add does. The result has the narrowest float that
+holds the promoted dtype, as in NumPy: float16 for bool or uint8,
+float32 for uint16, and a float stays itself, or the float dtype
+`dtype` names. Each sample is computed on the inputs cast to that
+float.""",
 )
 
 composite = CatalogOp(
@@ -1064,6 +1313,34 @@ composite = CatalogOp(
     dtype="same",
     channels="same",
     geometry=None,
+    doc="""\
+The base (input 0) with sources written over it, in input order, so a
+later source overwrites an earlier one. Source i is input i + 1.
+
+Each per-source parameter is a table and a _source list that names the
+source of each entry, in the table's order. A source has at most one
+entry in a table, and the entries fill it end to end; the order of the
+entries does not change which source is drawn over which.
+
+Each source is placed by exactly one of:
+- by_position: entry (top, left), as
+  out[top:top + h, left:left + w] = source. The source must fit
+  inside the base.
+- by_row_col: entry rows then cols, h dest rows and then w dest
+  columns, as out[np.ix_(rows, cols)] = source. Every index is inside
+  the base, and a later duplicate in one list replaces an earlier one.
+
+dest_channels: entry the dest channel of each source channel. A source
+with no entry writes channel c to dest channel c. A repeated dest
+channel takes the later source channel, as in NumPy. dest_frames does
+the same for frames.
+
+The result has the base's dtype. Each source is cast to it, as NumPy's
+astype casts: a float written to an integer base is truncated toward
+zero, a value outside the base's range saturates to it, a bool source
+is 0 and 1, and a source written to a bool base is whether each value
+is nonzero. Values are not rescaled; uint8 200 in a float32 base is
+200.0.""",
 )
 
 fill = CatalogOp(
@@ -1083,6 +1360,8 @@ fill = CatalogOp(
     dtype="same",
     channels="same",
     geometry=None,
+    doc="""\
+Constant dest: no input. Shape/dtype live on the output array.""",
 )
 
 ramp = CatalogOp(
@@ -1122,6 +1401,11 @@ ramp = CatalogOp(
     dtype="same",
     channels="same",
     geometry=None,
+    doc="""\
+start + index * step, computed in float32 and then stored as the dest
+dtype. No input. along=columns: one row, one component, the index
+is the column. along=rows: one component per column, the index is the
+row. stop, when set, replaces the last sample on that axis.""",
 )
 
 radial_polynomial = CatalogOp(
@@ -1186,6 +1470,12 @@ radial_polynomial = CatalogOp(
     dtype="dtype:float32",
     channels="n:1",
     geometry=None,
+    doc="""\
+c0 + c1 r^2 + c2 r^4 + ..., computed in float32. No input; the output
+is float32 with one channel. coefficients holds c0, c1, ... (one to
+six). Sample (row, col) of the output sits at x0 + col * spacing_x,
+y0 + row * spacing_y (0 and 1 when not set), and r is its distance
+from (center_x, center_y) divided by radius.""",
 )
 
 view = CatalogOp(
@@ -1255,6 +1545,8 @@ view = CatalogOp(
     dtype="same",
     channels="same",
     geometry="view",
+    doc="""\
+ROI view: emit meta via geometry: view (_out_meta_view).""",
 )
 
 pad = CatalogOp(
@@ -1337,6 +1629,17 @@ pad = CatalogOp(
     dtype="same",
     channels="same",
     geometry="pad",
+    doc="""\
+Grow height and width. channel_before / channel_after add constant
+channels; that requires mode constant. frame_before / frame_after add
+frames, in any mode. constant_values is the four spatial edges, then
+the fills before and after the source's channels, then the fills
+before and after its frames (prepare accepts length 4, 6, or 8; an
+omitted fill is 0). fill_values replaces constant_values with one
+fill per channel: every padded sample of channel c, on any side and in
+any added frame, is fill_values[c]. It has one value, or one per
+channel of the source, and needs mode constant, no constant_values and
+no channel pad. The fill is rounded and saturated to the dtype.""",
 )
 
 tile = CatalogOp(
@@ -1384,6 +1687,15 @@ tile = CatalogOp(
     dtype="same",
     channels="same",
     geometry="tile",
+    doc="""\
+Repeat the source. row_reps, col_reps, and channel_reps are the
+counts after NumPy's right-aligned padding with leading 1s, and
+frame_reps (1 when omitted) repeats frames. Each must be >= 1. The
+public mu.tile parses reps; this op takes the counts.
+row_repeats and col_repeats (1 when omitted) repeat each row and each
+column in place, as np.repeat, before the copies of row_reps and
+col_reps: dest column x reads source column
+(x % (width * col_repeats)) // col_repeats, and rows likewise.""",
 )
 
 take = CatalogOp(
@@ -1410,6 +1722,11 @@ take = CatalogOp(
     dtype="same",
     channels="same",
     geometry="take",
+    doc="""\
+Gather rows and columns by index, as np.take along each axis: dest
+row y reads source row row_indices[y], and dest column x reads source
+column col_indices[x]. A missing list is the identity. Every index is
+in range of the source; indices may repeat, skip, and reorder.""",
 )
 
 resize = CatalogOp(
@@ -1476,6 +1793,42 @@ resize = CatalogOp(
     dtype="same",
     channels="same",
     geometry="resize",
+    doc="""\
+Resample the rows and columns of a 2D image to out_rows x out_cols.
+Each channel and each frame is resampled the same way.
+
+scale_rows and scale_cols are output pixels per input pixel. Both are
+set or neither is; without them the scale of an axis is its output
+length over its input length. An output pixel is placed by its center:
+source row (dest_row + 0.5) / scale_rows - 0.5, and the same for
+columns. With scale set the inverse map may pass the edge of the input.
+
+interpolation, auto when absent:
+  nearest   the source sample nearest that point; a point halfway
+            between two samples takes the later one. So dest row y
+            reads source row floor((y + 0.5) / scale_rows), which
+            with size alone is floor((2 y + 1) in_rows /
+            (2 out_rows)).
+  bilinear  the 2 x 2 interpolant.
+  area      a box filter. When no axis grows, output pixel col
+            covers source columns [col / scale_cols, (col + 1) /
+            scale_cols); each source pixel contributes its overlap, and
+            the sum is divided by the window's length. The same for
+            rows. When either axis grows, both axes take two samples:
+            dest index d reads source index s = floor(d / scale) and
+            s + 1, and with f = d + 1 - (s + 1) scale the weight of
+            s + 1 is 0 when f <= 0 and f - floor(f) otherwise. On an
+            axis that grows that is the part of the output pixel that
+            lies in s + 1, so an integer grow repeats each sample.
+  auto      per axis: area when the scale is below 1, bilinear when it
+            is above 1, and a copy of the axis when it is exactly 1.
+
+A sample read outside the source's readable rect (its canvas when its
+oob_valid is true, else the source itself) takes the pad in mode,
+reflect when absent, as the pad op computes it; constant fills with
+constant_values, one value or one per channel (one per frame on a
+(C, H, W) array), 0 when absent. The result has the source's dtype; an
+integer result is rounded to nearest and saturated.""",
 )
 
 orientation = CatalogOp(
@@ -1495,6 +1848,8 @@ orientation = CatalogOp(
     dtype="same",
     channels="same",
     geometry="orientation",
+    doc="""\
+TIFF/EXIF orientation 1–8: emit meta via geometry: orientation.""",
 )
 
 transpose = CatalogOp(
@@ -1514,6 +1869,12 @@ transpose = CatalogOp(
     dtype="same",
     channels="same",
     geometry="transpose",
+    doc="""\
+Permute the three axes, as np.transpose(x, axes): output axis i is input
+axis axes[i]. Input and output may differ in frame_axis, so this is
+the op that moves an array between CHW and packed. Only the graph
+builder emits it: identity emits nothing, and the permutations that are
+an orientation or a view emit those ops.""",
 )
 
 reshape = CatalogOp(
@@ -1533,6 +1894,11 @@ reshape = CatalogOp(
     dtype="same",
     channels="same",
     geometry="reshape",
+    doc="""\
+The same samples, in the same order, read as another shape, as
+np.reshape(x, shape). shape is the output's buffer shape: 1 to 3 axes
+(count 0 is variable), with the same sample count as the input. The
+dtype does not change.""",
 )
 
 cfa_demosaic = CatalogOp(
@@ -1569,6 +1935,19 @@ cfa_demosaic = CatalogOp(
     dtype="same",
     channels="n:3",
     geometry=None,
+    doc="""\
+Bayer CFA to RGB. algorithm picks the method (default ea):
+  bilinear  each missing colour the mean of its two or four nearest
+            samples of that colour, halo 1.
+  ea        Hamilton–Adams, halo 3. RGB clamped to [0, 1].
+  ea_fast   Hamilton–Adams with the green edge test alone: green at
+            R and B is the mean of the two greens on the flatter
+            axis, |W - E| against |N - S| (a tie takes vertical),
+            with no colour correction term, and chroma is bilinear;
+            equivalent to OpenCV's EA. Halo 1. RGB clamped to [0, 1].
+cfa_pattern names the colours of the 2×2 block at the first sample of
+the input's canvas, so a crop that keeps its parent's canvas keeps its
+parent's pattern.""",
 )
 
 matmul = CatalogOp(
@@ -1596,9 +1975,13 @@ matmul = CatalogOp(
   },
   {
     "count": 1,
-    "key": "fast",
+    "key": "precision",
     "optional": true,
-    "type": "bool"
+    "type": "string",
+    "values": {
+      "default": 0,
+      "high": 1
+    }
   },
   {
     "count": 0,
@@ -1611,6 +1994,29 @@ matmul = CatalogOp(
     dtype="attr:dtype|same",
     channels="attr:columns",
     geometry=None,
+    doc="""\
+NumPy's x @ matrix on each pixel's channels. matrix has one row per
+input channel and `columns` values per row, row-major. The output has
+`columns` channels. Up to 32 input and 32 output channels. The result
+has the input's dtype, or dtype when it is set, such as float32 for a
+uint8 input and a float matrix, the dtype NumPy gives that pair.
+Computed in float32 and stored in the result's dtype: an integer
+result rounds to nearest, a half to even, and saturates, and a
+float16 result is the float32 sum rounded to float16.
+
+offset, when set, has one value per output channel, `columns` in all,
+added to that channel's sum before it is rounded and stored, so a sum
+that is negative before the offset is not saturated to 0 first. Unset,
+the offset is zero.
+
+precision is default when it is not set. With default, when the
+result has the input's dtype, the engine may multiply at the input's
+depth, which is faster and less precise: a uint8, uint16 or float16
+result may differ from the float32 sum stored in that dtype. An
+integer result still saturates. How far it may differ is documented
+with each engine. An engine without such a multiply computes in
+float32. high, a float32 input, or a result in another dtype, is
+computed in float32.""",
 )
 
 convert_colormodel = CatalogOp(
@@ -1656,15 +2062,97 @@ convert_colormodel = CatalogOp(
   },
   {
     "count": 1,
-    "key": "fast",
+    "key": "precision",
     "optional": true,
-    "type": "bool"
+    "type": "string",
+    "values": {
+      "default": 0,
+      "high": 1
+    }
   }
 ]""")
     ),
     dtype="attr:dtype|same",
     channels="same",
     geometry="convert_colormodel",
+    doc="""\
+Convert between the color models named by src_model and dst_model.
+RGB is sRGB, its curve already in the values, and every matrix is
+built from the luma weights of ITU-R BT.709, Kr = 0.2126,
+Kb = 0.0722, Kg = 1 - Kr - Kb = 0.7152, applied to the values as
+stored.
+
+RGB to GRAY drops the channel axis:
+  Y = 0.2126 R + 0.7152 G + 0.0722 B
+An (H, W, 3) or (3, H, W) image becomes (H, W). A stack
+(N, H, W, 3) becomes (N, H, W). GRAY to RGB writes that channel
+into R, G, and B, a copy of the sample, so an (H, W) image becomes
+(H, W, 3). It is not an inverse of those weights. A one-channel
+image, (H, W, 1) or (1, H, W), is the same gray input.
+
+YUV is full-range analog YUV, channels Y, U, V, with the largest U
+and V of the analog color TV systems of ITU-R BT.470, 0.436 and
+0.615 (Wikipedia, "YUV"):
+  U = 0.436 (B - Y) / (1 - Kb) + delta
+  V = 0.615 (R - Y) / (1 - Kr) + delta
+YCrCb is full-range YCbCr, channels Y, Cr, Cb, as JPEG's YCbCr is
+(ITU-T T.871), with the weights above:
+  Cr = (R - Y) / (2 (1 - Kr)) + delta
+  Cb = (B - Y) / (2 (1 - Kb)) + delta
+delta, the center of the chroma's range, is 128 for uint8, as T.871
+has it, 32768 for uint16 and 0.5 for a float. The inverse of each
+subtracts delta and applies the inverse matrix. A float result is
+not clamped. A 3-channel result keeps the input's layout. Between
+two of GRAY, YUV and YCrCb, the result is the
+source's inverse into RGB followed by the forward conversion, with
+GRAY into RGB the copy above, computed as one matrix and one offset.
+
+HSV, channels H, S, V, is the hexcone model of A. R. Smith, "Color
+Gamut Transform Pairs" (SIGGRAPH 1978), and HLS, channels H, L, S,
+the double-hexcone model of G. H. Joblove and D. Greenberg, "Color
+Spaces for Computer Graphics" (SIGGRAPH 1978); Wikipedia's "HSL and
+HSV" gives both. They are computed on RGB in 0 to 1, with max and
+min the largest and smallest channel and gap = max - min:
+  V = max                 S = gap / V            (HSV)
+  L = (max + min) / 2     S = gap / (max + min)        when L < 0.5
+                          S = gap / (2 - max - min)    otherwise (HLS)
+  H = 60 (G - B) / gap,        + 360 when negative, when max is R
+      120 + 60 (B - R) / gap   when max is G
+      240 + 60 (R - G) / gap   when max is B
+A tie for max takes R, then G. A gap of exactly 0 is gray: H and S
+are 0. The formulas hold as written for a channel outside 0 to 1: no
+channel is clamped, and a negative max gives a negative S. A NaN in
+any channel gives NaN in every channel. The inverse reads H modulo
+360, so a hue of 370 is 10; a NaN or an infinite hue gives NaN. Each
+RGB channel is max - gap * clamp(min(k, 4 - k), 0, 1), with k the hue
+in sixths of a turn plus 5 for R, 3 for G and 1 for B, modulo 6, and
+max and gap from V and V S, or from L + S min(L, 1 - L) and twice
+S min(L, 1 - L). The stored H is in half degrees, 0 to 180, for
+uint8, so that it fits, as OpenCV stores it; in 65536ths of a turn for uint16, so
+65536 would be 360 degrees, and a hue that rounds to it saturates to
+65535; and in degrees, 0 to 360, for a float. S, V and L
+use the dtype's range, as RGB does. Between HSV or HLS and GRAY, YUV,
+YCrCb or each other, the result is the source's conversion into
+float32 RGB followed by the forward conversion.
+
+The result has the input's dtype, or dtype when it is set. A dtype
+other than the input's converts the value range as convert_dtype
+does: 255 for uint8, 65535 for uint16 and 1 for a float, with delta
+that of the result. Computed in float32: an integer result rounds to
+nearest, a half to even, and saturates, and a float16 result is
+the float32 value rounded to float16.
+
+precision is default when it is not set. With default, when the
+result has the input's dtype, an engine may compute a uint8, uint16
+or float16 image at a lower precision than float32: a matrix model's
+multiply at the image's own depth, as matmul's default does, and HSV
+or HLS in a narrower float. So the result may differ from the float32
+one; an integer result still saturates. How far it may differ is
+documented with each engine. With high, the result is the float32
+one.
+
+The same model on both sides is not a node: the caller returns the
+input converted to dtype.""",
 )
 
 lut = CatalogOp(
@@ -1684,6 +2172,13 @@ lut = CatalogOp(
     dtype="same",
     channels="same",
     geometry=None,
+    doc="""\
+Each sample read from the table lut, of n entries, with linear
+interpolation at the position x * (n - 1), where x is the sample
+scaled to [0, 1] by its dtype's range (1 for a float, the maximum for
+an integer). The position is held inside [0, n - 1], so a sample past
+either end reads that end's entry, and a NaN sample reads lut[0], as
+0 does. The entry read is scaled back to the dtype's range.""",
 )
 
 convert_dtype = CatalogOp(
@@ -1740,6 +2235,18 @@ cast_dtype = CatalogOp(
     dtype="attr:dtype",
     channels="same",
     geometry=None,
+    doc="""\
+NumPy's astype: each sample stored in dtype, as the same number. Unlike
+convert_dtype there is no range scale and no clip. A float stored as
+an integer is truncated toward zero, and a value outside the
+destination range saturates to it: NaN and a negative become 0, and
+an infinity becomes the destination maximum. An integer keeps its
+value, saturated when the destination is a narrower integer. A float
+stored as a float keeps its value in the destination precision,
+including NaN and inf. A numeric sample becomes bool when it is
+nonzero: 0 and float -0 are false, and every other value, including
+NaN and inf, is true. A bool sample becomes 0 or 1 in the destination
+dtype.""",
 )
 
 mono_lut = CatalogOp(
@@ -1774,6 +2281,10 @@ mono_lut = CatalogOp(
     dtype="attr:dest_dtype",
     channels="n:1",
     geometry=None,
+    doc="""\
+lut on one channel, from x's dtype to dest_dtype: x is scaled to
+[0, 1] by its range (src_bits) and the entry read to dest_dtype's
+range (dst_bits). A NaN sample reads lut[0], as 0 does.""",
 )
 
 rgb_transform = CatalogOp(
@@ -1826,6 +2337,16 @@ rgb_transform = CatalogOp(
     dtype="attr:dest_dtype",
     channels="n:3",
     geometry=None,
+    doc="""\
+Up to three steps on each RGB pixel, in this order, at least one of
+them given: input_lut read at each sample as mono_lut reads its table;
+the 3x3 matrix, its result clamped to [0, 1]; output_lut read at each
+sample. A NaN sample reads a table's first entry, as 0 does. A NaN
+into the matrix makes every sample of the pixel NaN, so with
+output_lut each sample reads output_lut[0]. With hue_preserving,
+input_lut maps the largest and the smallest sample of the pixel and
+the middle sample is placed between them so that the hue is kept; a
+NaN sample is taken as 0 there, for the order as for the table.""",
 )
 
 cfa_normalize_raw = CatalogOp(
@@ -1878,6 +2399,17 @@ cfa_normalize_raw = CatalogOp(
     dtype="dtype:float32",
     channels="n:1",
     geometry=None,
+    doc="""\
+DNG linearization: subtract BlackLevel (a black_repeat_rows ×
+black_repeat_cols pattern per sample, plus the optional per-column and
+per-row deltas), then scale by WhiteLevel. The DNG specification
+applies the same tags to CFA and LinearRaw images, so cfa_normalize_raw and
+rgb_normalize_raw take the same attrs and share one kernel.
+rgb_normalize_raw is for three-channel LinearRaw; monochrome LinearRaw
+uses cfa_normalize_raw, whose kernel does not depend on the CFA
+pattern. The black pattern and the deltas start at the first sample of
+the input's canvas, so a crop that keeps its parent's canvas keeps its
+parent's black.""",
 )
 
 rgb_normalize_raw = CatalogOp(
@@ -1958,6 +2490,16 @@ rgb_apply_hue_sat_map = CatalogOp(
   },
   {
     "count": 1,
+    "key": "precision",
+    "optional": true,
+    "type": "string",
+    "values": {
+      "default": 0,
+      "high": 1
+    }
+  },
+  {
+    "count": 1,
     "key": "engine_opts",
     "optional": true,
     "type": "string"
@@ -1967,6 +2509,19 @@ rgb_apply_hue_sat_map = CatalogOp(
     dtype="dtype:float32",
     channels="n:3",
     geometry=None,
+    doc="""\
+DNG HueSatMap with a single value plane (ProfileHueSatMapDims value
+divisions == 1). The table is indexed by hue and saturation only, so the
+op is invariant to scaling the input RGB: scale the input by k and the
+output scales by k, up to the output clamp at 1.0. map_data is the raw
+DNG table, hue-major within a plane: [hue][sat][3] of
+(hue_shift_deg, sat_scale, val_scale). A pixel with a NaN sample has
+a NaN hue, saturation and value; it reads the table's first entry on
+each axis, and its result is NaN in every sample.
+
+precision is default when it is not set. With default, an engine may
+read the map through a faster approximation, within the error it
+documents. With high, the result is the DNG bilinear lookup.""",
 )
 
 rgb_apply_hue_sat_val_map = CatalogOp(
@@ -2000,6 +2555,16 @@ rgb_apply_hue_sat_val_map = CatalogOp(
   },
   {
     "count": 1,
+    "key": "precision",
+    "optional": true,
+    "type": "string",
+    "values": {
+      "default": 0,
+      "high": 1
+    }
+  },
+  {
+    "count": 1,
     "key": "engine_opts",
     "optional": true,
     "type": "string"
@@ -2009,6 +2574,15 @@ rgb_apply_hue_sat_val_map = CatalogOp(
     dtype="dtype:float32",
     channels="n:3",
     geometry=None,
+    doc="""\
+DNG HueSatMap / LookTable with two or more value planes: the table is
+indexed by hue, saturation and value, so unlike rgb_apply_hue_sat_map the op
+is not invariant to scaling the input RGB. map_data is the raw DNG table,
+value-major: [val][hue][sat][3] of (hue_shift_deg, sat_scale, val_scale)
+— note value is the outermost axis in the data even though it is the
+third entry of the DNG dims tag. A NaN sample is read as in
+rgb_apply_hue_sat_map. precision is too, with the DNG trilinear
+lookup for high.""",
 )
 
 rgb_apply_gain_table_map = CatalogOp(
@@ -2077,6 +2651,25 @@ rgb_apply_gain_table_map = CatalogOp(
     dtype="same",
     channels="n:3",
     geometry=None,
+    doc="""\
+DNG ProfileGainTableMap: each RGB pixel times a gain looked up in a
+gain table, input 1, of shape (points_v, points_h, table_points).
+The table's rows and columns are a grid over x's canvas; its third axis is indexed by the pixel's weight,
+weights[0] * r + weights[1] * g + weights[2] * b
+  + weights[3] * min(r, g, b) + weights[4] * max(r, g, b),
+times exposure_weight_gain, clamped to [0, 1], and raised to gamma.
+A NaN weight is 0, so it reads the first table point. The gain is the
+table interpolated trilinearly at the pixel's grid position and
+weight. A NaN sample stays NaN, and the pixel's other samples are
+multiplied by that gain. A pixel's position is its center as a fraction
+of the canvas, (col + 0.5) / canvas_width and (row + 0.5) /
+canvas_height; table sample (0, 0) is at origin_x, origin_y and its
+neighbors spacing_x and spacing_y on, in the same fractions, as DNG
+gives them. Past the grid's first or last column or row a pixel takes
+that column's or row's gains. On a crop the op gives the crop of the
+op on the image the crop was cut from. clamp is none, max_one or
+zero_one (DNG without overrange support clamps to [0, 1]). The result
+has x's dtype.""",
 )
 
 warp_rectilinear = CatalogOp(
@@ -2226,6 +2819,25 @@ apply_gain_map = CatalogOp(
     dtype="same",
     channels="same",
     geometry=None,
+    doc="""\
+DNG GainMap: samples of x times a low-resolution gain map, input 1,
+interpolated bilinearly to each pixel. The map is
+(points_v, points_h) or (points_v, points_h, map_planes); plane p, a
+channel or the frame of a (C, H, W) array, reads map plane
+min(p, map_planes - 1). Every position is on x's canvas, so on a crop
+the op gives the crop of the op on the image the crop was cut from.
+Map sample (0, 0) is at canvas column map_x0 and row map_y0, and its
+neighbors map_spacing_x and map_spacing_y pixels on; a DNG origin,
+measured from pixel centers, is origin_h * canvas_width - 0.5. Past the
+map's first or last column or row a pixel takes that column's or row's
+gain. Only samples in the area (top, left, bottom, right on the
+canvas; an empty area, or none, is the whole canvas), at row_pitch and
+col_pitch from its top-left corner, on planes start_plane ..
+start_plane + num_planes - 1 (every plane when not set) change; the
+rest are copied. clamp is none, max_one (at most 1, as DNG GainMap
+clamps) or zero_one. The result has x's dtype: a uint16 code is
+multiplied by the gain, rounded, and saturated at 65535 whatever clamp
+is.""",
 )
 
 map_polynomial = CatalogOp(
@@ -2296,6 +2908,14 @@ map_polynomial = CatalogOp(
     dtype="same",
     channels="same",
     geometry=None,
+    doc="""\
+DNG MapPolynomial: samples in the area (top, left, bottom, right; 0 and
+0 mean the whole axis), at row_pitch and col_pitch from its top-left
+corner, on planes start_plane .. start_plane + num_planes - 1, become
+c0 + c1 x + ... + c_degree x^degree clamped to [-1, 1]. coefficients
+holds degree + 1 values for every plane, or num_planes * (degree + 1),
+one set per plane. A plane is a channel, or a frame of a (C, H, W)
+array.""",
 )
 
 cfa_fix_bad_pixels_constant = CatalogOp(
@@ -2322,6 +2942,21 @@ cfa_fix_bad_pixels_constant = CatalogOp(
     dtype="same",
     channels="n:1",
     geometry=None,
+    doc="""\
+DNG FixBadPixelsConstant on a Bayer mosaic: a sample equal to constant
+becomes the mean of its same-colour neighbours that are not: the four
+diagonal ones of a green site, the four at distance 2 on the row and
+column of a red or blue site. On uint16, as in the SDK, constant is cut
+to 16 bits and the mean is rounded; on float32 constant is compared as
+given and the mean is not rounded. bayer_phase names the colour of the
+first sample of the array's canvas as the DNG spec defines it (0 red,
+1 green on a red row, 2 green on a blue row, 3 blue; the SDK reads it
+the other way round), so a crop that keeps its parent's canvas keeps
+its parent's phase. The image edge is the array's readable rect: an
+oob_valid view's parent, else the array itself. A neighbour past it is
+replaced as the SDK does, by the sample of the same colour in the two
+outer rows or columns. A sample with no good neighbour keeps the
+constant.""",
 )
 
 OPS_BY_OP = {
