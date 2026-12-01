@@ -2560,6 +2560,26 @@ rgb_apply_hue_sat_map = CatalogOp(
   },
   {
     "count": 1,
+    "key": "src_model",
+    "optional": true,
+    "type": "string",
+    "values": {
+      "HSV": 4,
+      "RGB": 0
+    }
+  },
+  {
+    "count": 1,
+    "key": "dst_model",
+    "optional": true,
+    "type": "string",
+    "values": {
+      "HSV": 4,
+      "RGB": 0
+    }
+  },
+  {
+    "count": 1,
     "key": "precision",
     "optional": true,
     "type": "string",
@@ -2589,9 +2609,22 @@ DNG table, hue-major within a plane: [hue][sat][3] of
 a NaN hue, saturation and value; it reads the table's first entry on
 each axis, and its result is NaN in every sample.
 
+src_model and dst_model, RGB when not set, name the model the op reads
+and the one it writes, each RGB or HSV. An HSV image is
+convert_colormodel's float HSV: H in degrees, S and V as they are. The
+op reads an HSV pixel as convert_colormodel's HSV to RGB does, a hue
+modulo a turn and S and V by the same formulas with no clamp, and
+applies the map to it with no conversion, so an HSV input gives what
+converting it to RGB with convert_colormodel and then applying the map
+gives, within float32 rounding; an HSV output is the map's H, S and V,
+H in [0, 360). A NaN hue, saturation or value of an HSV pixel stays
+NaN in that sample of an HSV result, and makes every sample of an RGB
+result NaN.
+
 precision is default when it is not set. With default, an engine may
 read the map through a faster approximation, within the error it
-documents. With high, the result is the DNG bilinear lookup.""",
+documents. With high, the result is the DNG bilinear lookup. An op
+with an HSV side gives the DNG bilinear lookup whatever precision is.""",
 )
 
 rgb_apply_hue_sat_val_map = CatalogOp(
@@ -2625,6 +2658,26 @@ rgb_apply_hue_sat_val_map = CatalogOp(
   },
   {
     "count": 1,
+    "key": "src_model",
+    "optional": true,
+    "type": "string",
+    "values": {
+      "HSV": 4,
+      "RGB": 0
+    }
+  },
+  {
+    "count": 1,
+    "key": "dst_model",
+    "optional": true,
+    "type": "string",
+    "values": {
+      "HSV": 4,
+      "RGB": 0
+    }
+  },
+  {
+    "count": 1,
     "key": "precision",
     "optional": true,
     "type": "string",
@@ -2651,8 +2704,8 @@ is not invariant to scaling the input RGB. map_data is the raw DNG table,
 value-major: [val][hue][sat][3] of (hue_shift_deg, sat_scale, val_scale)
 — note value is the outermost axis in the data even though it is the
 third entry of the DNG dims tag. A NaN sample is read as in
-rgb_apply_hue_sat_map. precision is too, with the DNG trilinear
-lookup for high.""",
+rgb_apply_hue_sat_map, and src_model, dst_model and precision are as
+there, with the DNG trilinear lookup for high and for an HSV side.""",
 )
 
 rgb_apply_gain_table_map = CatalogOp(
