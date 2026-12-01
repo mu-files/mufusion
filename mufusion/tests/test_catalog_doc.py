@@ -23,6 +23,16 @@ def test_a_docstring_ends_with_its_catalog_definition(function, op) -> None:
     assert function.__doc__.rstrip().endswith(op.doc.rstrip())
 
 
+def test_every_op_has_a_definition_of_its_own() -> None:
+    missing = [
+        name
+        for name in catalog.__all__
+        if isinstance(getattr(catalog, name), catalog.CatalogOp)
+        and not getattr(catalog, name).doc
+    ]
+    assert missing == []
+
+
 def test_the_definitions_cite_standards() -> None:
     doc = catalog.convert_colormodel.doc
     for source in ("ITU-R BT.709", "ITU-T T.871", "Smith", "Joblove"):

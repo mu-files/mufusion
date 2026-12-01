@@ -180,14 +180,16 @@ add_scalar = CatalogOp(
     channels="same",
     geometry=None,
     doc="""\
-Arithmetic with a constant: x + value, x - value, x * value, x / value.
+x + value for each sample.
+
+The rules of every op with a constant, add_scalar to maximum_scalar:
 value holds one number for every sample, or one per channel. With
 per_frame: true it holds one number per frame instead, used for every
 channel of that frame. Integer results are rounded to the nearest
 integer and saturate to the dtype's range, where NumPy wraps them;
 every engine saturates. The exception is that div_scalar
-writes float32 for an integer input. reverse: true computes value - x
-and value / x.
+writes float32 for an integer input. reverse: true, on the ops that
+take it, puts value first: value - x, value / x, value // x.
 
 Every op with a constant, add_scalar to maximum_scalar, takes an
 optional dtype, as NumPy's ufuncs do: the result dtype, where the
@@ -236,6 +238,10 @@ sub_scalar = CatalogOp(
     dtype="attr:dtype|same",
     channels="same",
     geometry=None,
+    doc="""\
+x - value for each sample, or value - x with reverse: true. value,
+per_frame, dtype and how the result is rounded are as add_scalar
+defines them.""",
 )
 
 mul_scalar = CatalogOp(
@@ -267,6 +273,9 @@ mul_scalar = CatalogOp(
     dtype="attr:dtype|same",
     channels="same",
     geometry=None,
+    doc="""\
+x * value for each sample. value, per_frame, dtype and how the result
+is rounded are as add_scalar defines them.""",
 )
 
 div_scalar = CatalogOp(
@@ -304,6 +313,10 @@ div_scalar = CatalogOp(
     dtype="attr:dtype|float_of_input",
     channels="same",
     geometry=None,
+    doc="""\
+x / value for each sample, or value / x with reverse: true. The
+result is float32 for an integer or bool input, or the float dtype
+names. value and per_frame are as add_scalar defines them.""",
 )
 
 floor_div_scalar = CatalogOp(
@@ -343,10 +356,10 @@ floor_div_scalar = CatalogOp(
     geometry=None,
     doc="""\
 x // value, the quotient toward negative infinity. The result has the
-input's dtype, or dtype. An integer division by zero writes 0. A
-float division
-by zero writes a signed infinity, 0/0 and an infinite dividend over a
-finite divisor are NaN, and -0 keeps its sign. reverse puts value first.""",
+input's dtype, or dtype. An integer division by zero writes 0. A float
+division by zero writes a signed infinity, 0/0 and an infinite
+dividend over a finite divisor are NaN, and -0 keeps its sign.
+reverse puts value first.""",
 )
 
 minimum_scalar = CatalogOp(
@@ -380,10 +393,9 @@ minimum_scalar = CatalogOp(
     geometry=None,
     doc="""\
 The smaller of each sample and value. The result has the input's
-dtype, or dtype.
-A NaN on either side gives NaN. Which NaN, and which zero where both
-are zero, is not specified, but a sample gets the same result
-wherever it falls in the array.""",
+dtype, or dtype. A NaN on either side gives NaN. Which NaN, and which
+zero where both are zero, is not specified, but a sample gets the
+same result wherever it falls in the array.""",
 )
 
 maximum_scalar = CatalogOp(
@@ -417,10 +429,9 @@ maximum_scalar = CatalogOp(
     geometry=None,
     doc="""\
 The larger of each sample and value. The result has the input's
-dtype, or dtype.
-A NaN on either side gives NaN. Which NaN, and which zero where both
-are zero, is not specified, but a sample gets the same result
-wherever it falls in the array.""",
+dtype, or dtype. A NaN on either side gives NaN. Which NaN, and which
+zero where both are zero, is not specified, but a sample gets the
+same result wherever it falls in the array.""",
 )
 
 add = CatalogOp(
@@ -442,7 +453,9 @@ add = CatalogOp(
     channels="same",
     geometry="broadcast",
     doc="""\
-Arithmetic between two arrays: a + b, a - b, a * b, a / b. The inputs
+a + b for each pair of samples.
+
+The rules of the ops between two arrays, add through hypot: the inputs
 broadcast as in NumPy: each input's frames, rows, columns, and
 channels match the output's, or are 1 and are read at index 0 for
 every output index. The inputs may have different dtypes. The result
@@ -477,6 +490,9 @@ subtract = CatalogOp(
     dtype="attr:dtype|promoted",
     channels="same",
     geometry="broadcast",
+    doc="""\
+a - b for each pair of samples, broadcast and promoted, and its result
+rounded and saturated, as add defines.""",
 )
 
 multiply = CatalogOp(
@@ -497,6 +513,9 @@ multiply = CatalogOp(
     dtype="attr:dtype|promoted",
     channels="same",
     geometry="broadcast",
+    doc="""\
+a * b for each pair of samples, broadcast and promoted, and its result
+rounded and saturated, as add defines.""",
 )
 
 divide = CatalogOp(
@@ -517,6 +536,10 @@ divide = CatalogOp(
     dtype="attr:dtype|float_of_promoted",
     channels="same",
     geometry="broadcast",
+    doc="""\
+a / b for each pair of samples, broadcast and promoted as add defines.
+The result is float32 when the promoted dtype is an integer or bool,
+or the float dtype names.""",
 )
 
 floor_divide = CatalogOp(
@@ -607,12 +630,14 @@ logical_and = CatalogOp(
     channels="same",
     geometry="broadcast",
     doc="""\
-Nonzero is true, including NaN and inf. +0 and -0 are false. The
-inputs may have different dtypes, and each sample is tested at its
-own input's dtype. The result is bool. The inputs broadcast as in
-NumPy: each input's
-frames, rows, columns, and channels match the output's, or are 1
-and are read at index 0 for every output index.""",
+True where both samples of a pair are true.
+
+The rules of logical_and, logical_or and logical_xor: a nonzero sample
+is true, including NaN and inf, and +0 and -0 are false. The inputs
+may have different dtypes, and each sample is tested at its own
+input's dtype. The result is bool. The inputs broadcast as in NumPy:
+each input's frames, rows, columns, and channels match the output's,
+or are 1 and are read at index 0 for every output index.""",
 )
 
 logical_or = CatalogOp(
@@ -624,6 +649,9 @@ logical_or = CatalogOp(
     dtype="dtype:bool",
     channels="same",
     geometry="broadcast",
+    doc="""\
+True where either sample of a pair is true, with the rules
+logical_and defines.""",
 )
 
 logical_xor = CatalogOp(
@@ -635,6 +663,9 @@ logical_xor = CatalogOp(
     dtype="dtype:bool",
     channels="same",
     geometry="broadcast",
+    doc="""\
+True where exactly one sample of a pair is true, with the rules
+logical_and defines.""",
 )
 
 logical_not = CatalogOp(
@@ -670,7 +701,10 @@ bitwise_and = CatalogOp(
     channels="same",
     geometry="broadcast",
     doc="""\
-The bits of the two inputs. The inputs may have different dtypes: the
+The bitwise AND of each pair of samples.
+
+The rules of bitwise_and, bitwise_or and bitwise_xor: the inputs may
+have different dtypes: the
 result has NumPy's promotion of the two, and each sample is computed
 on the input samples cast to that dtype, keeping their values. A bool
 is 0 or 1, and bool with an integer promotes to the integer. The
@@ -701,6 +735,9 @@ bitwise_or = CatalogOp(
     dtype="attr:dtype|promoted",
     channels="same",
     geometry="broadcast",
+    doc="""\
+The bitwise OR of each pair of samples, with the rules bitwise_and
+defines.""",
 )
 
 bitwise_xor = CatalogOp(
@@ -721,6 +758,9 @@ bitwise_xor = CatalogOp(
     dtype="attr:dtype|promoted",
     channels="same",
     geometry="broadcast",
+    doc="""\
+The bitwise exclusive OR of each pair of samples, with the rules
+bitwise_and defines.""",
 )
 
 bitwise_not = CatalogOp(
@@ -756,7 +796,7 @@ left_shift = CatalogOp(
     channels="same",
     geometry="broadcast",
     doc="""\
-The first input's bits shifted by the second input's samples. Bits
+The first input's bits shifted left by the second input's samples. Bits
 that leave the result's dtype are discarded, and a count greater than
 or equal to its width stores 0. The inputs promote, broadcast, and
 take an optional dtype as bitwise_and's do. The result is an
@@ -782,6 +822,9 @@ right_shift = CatalogOp(
     dtype="attr:dtype|promoted",
     channels="same",
     geometry="broadcast",
+    doc="""\
+The first input's bits shifted right by the second input's samples,
+with the rules left_shift defines.""",
 )
 
 bitwise_count = CatalogOp(
@@ -1141,9 +1184,10 @@ Each sample rounded to `decimals` places after the decimal point, or
 to the left of it when `decimals` is negative. A half rounds to the
 even integer. The result has the input's dtype. A float16 or float32
 sample is scaled by a power of ten in that dtype. An integer sample
-with a negative `decimals` is scaled in float64, and a result that
-does not fit the dtype wraps. An integer sample with a non-negative
-`decimals` is unchanged.""",
+with a negative `decimals` is rounded exactly, and a result that does
+not fit the dtype wraps, as NumPy's does: uint8 255 to -1 places is
+260, stored as 4. An integer sample with a non-negative `decimals` is
+unchanged.""",
 )
 
 hypot = CatalogOp(
@@ -1361,7 +1405,10 @@ fill = CatalogOp(
     channels="same",
     geometry=None,
     doc="""\
-Constant dest: no input. Shape/dtype live on the output array.""",
+An array of one value, with no input; the caller gives its shape and
+dtype. value holds one number for every sample, or one per channel.
+Each is rounded to nearest, a half to even, and saturated to the
+dtype, as a result is stored.""",
 )
 
 ramp = CatalogOp(
@@ -1546,7 +1593,11 @@ view = CatalogOp(
     channels="same",
     geometry="view",
     doc="""\
-ROI view: emit meta via geometry: view (_out_meta_view).""",
+A window of the input, height by width: dest row y, column x, channel
+c and frame f read source row top + y * row_step, column
+left + x * col_step, channel src_channels[c] and frame src_frames[f].
+mode says what the window's canvas is, and whether a reader may read
+past the window, as each attr's comment below says.""",
 )
 
 pad = CatalogOp(
@@ -1634,8 +1685,8 @@ Grow height and width. channel_before / channel_after add constant
 channels; that requires mode constant. frame_before / frame_after add
 frames, in any mode. constant_values is the four spatial edges, then
 the fills before and after the source's channels, then the fills
-before and after its frames (prepare accepts length 4, 6, or 8; an
-omitted fill is 0). fill_values replaces constant_values with one
+before and after its frames: 4, 6 or 8 values, and an omitted fill
+is 0. fill_values replaces constant_values with one
 fill per channel: every padded sample of channel c, on any side and in
 any added frame, is fill_values[c]. It has one value, or one per
 channel of the source, and needs mode constant, no constant_values and
@@ -1688,11 +1739,10 @@ tile = CatalogOp(
     channels="same",
     geometry="tile",
     doc="""\
-Repeat the source. row_reps, col_reps, and channel_reps are the
-counts after NumPy's right-aligned padding with leading 1s, and
-frame_reps (1 when omitted) repeats frames. Each must be >= 1. The
-public mu.tile parses reps; this op takes the counts.
-row_repeats and col_repeats (1 when omitted) repeat each row and each
+Repeat the source, as np.tile does. row_reps, col_reps, and
+channel_reps are the counts of np.tile's reps after its right-aligned
+padding with leading 1s, and frame_reps (1 when omitted) repeats
+frames. Each must be >= 1. row_repeats and col_repeats (1 when omitted) repeat each row and each
 column in place, as np.repeat, before the copies of row_reps and
 col_reps: dest column x reads source column
 (x % (width * col_repeats)) // col_repeats, and rows likewise.""",
@@ -1849,7 +1899,13 @@ orientation = CatalogOp(
     channels="same",
     geometry="orientation",
     doc="""\
-TIFF/EXIF orientation 1–8: emit meta via geometry: orientation.""",
+The image turned and mirrored by its TIFF Orientation tag, 1 to 8, as
+TIFF 6.0 and Exif define the codes: 1 as it is, 2 mirrored left to
+right, 3 turned 180 degrees, 4 mirrored top to bottom, 5 mirrored
+left to right then turned 270 degrees clockwise (a transpose), 6
+turned 90 degrees clockwise, 7 mirrored left to right then turned 90
+degrees clockwise, and 8 turned 270 degrees clockwise. Codes 5 to 8
+swap height and width. The canvas turns with the image.""",
 )
 
 transpose = CatalogOp(
@@ -1872,9 +1928,7 @@ transpose = CatalogOp(
     doc="""\
 Permute the three axes, as np.transpose(x, axes): output axis i is input
 axis axes[i]. Input and output may differ in frame_axis, so this is
-the op that moves an array between CHW and packed. Only the graph
-builder emits it: identity emits nothing, and the permutations that are
-an orientation or a view emit those ops.""",
+the op that moves an array between CHW and packed.""",
 )
 
 reshape = CatalogOp(
@@ -1896,9 +1950,8 @@ reshape = CatalogOp(
     geometry="reshape",
     doc="""\
 The same samples, in the same order, read as another shape, as
-np.reshape(x, shape). shape is the output's buffer shape: 1 to 3 axes
-(count 0 is variable), with the same sample count as the input. The
-dtype does not change.""",
+np.reshape(x, shape). shape is the output's shape, 1 to 3 axes, with
+the same sample count as the input. The dtype does not change.""",
 )
 
 cfa_demosaic = CatalogOp(
@@ -2216,6 +2269,20 @@ convert_dtype = CatalogOp(
     dtype="attr:dest_dtype",
     channels="same",
     geometry=None,
+    doc="""\
+Each sample converted to dest_dtype with its value range rescaled:
+x * dst_max / src_max, where an integer's range is 0 to its maximum
+(255 for uint8, 65535 for uint16) and a float's is 0 to 1. So uint8
+255 becomes float32 1.0, and float32 0.5 becomes uint16 32768. src_bits
+and dst_bits name a narrower integer range in place of the dtype's,
+2^bits - 1, such as 12-bit samples in uint16, at most the dtype's
+width. Between two floats, src_bits gives the input that integer
+range, for float samples still in code values; on a float input to
+an integer it has no effect. clip_max, when set, takes the smaller of
+each scaled sample and clip_max, in the result's units, before it is
+stored; a NaN stays NaN. An integer result is rounded to nearest, a
+half to even, and saturated; a float16 result is the float32 value
+rounded to float16. A float result is not clamped to 0 to 1.""",
 )
 
 cast_dtype = CatalogOp(
@@ -2403,13 +2470,13 @@ cfa_normalize_raw = CatalogOp(
 DNG linearization: subtract BlackLevel (a black_repeat_rows ×
 black_repeat_cols pattern per sample, plus the optional per-column and
 per-row deltas), then scale by WhiteLevel. The DNG specification
-applies the same tags to CFA and LinearRaw images, so cfa_normalize_raw and
-rgb_normalize_raw take the same attrs and share one kernel.
-rgb_normalize_raw is for three-channel LinearRaw; monochrome LinearRaw
-uses cfa_normalize_raw, whose kernel does not depend on the CFA
-pattern. The black pattern and the deltas start at the first sample of
-the input's canvas, so a crop that keeps its parent's canvas keeps its
-parent's black.""",
+applies the same tags to CFA and LinearRaw images, so cfa_normalize_raw
+and rgb_normalize_raw take the same attrs and compute the same thing.
+cfa_normalize_raw is for a CFA image and for monochrome LinearRaw,
+since the result does not depend on the CFA pattern. The black
+pattern and the deltas start at the first sample of the input's
+canvas, so a crop that keeps its parent's canvas keeps its parent's
+black.""",
 )
 
 rgb_normalize_raw = CatalogOp(
@@ -2462,6 +2529,9 @@ rgb_normalize_raw = CatalogOp(
     dtype="dtype:float32",
     channels="n:3",
     geometry=None,
+    doc="""\
+DNG linearization of three-channel LinearRaw: BlackLevel subtracted and
+WhiteLevel scaled, with the attrs and rules cfa_normalize_raw defines.""",
 )
 
 rgb_apply_hue_sat_map = CatalogOp(
@@ -2720,6 +2790,24 @@ warp_rectilinear = CatalogOp(
     dtype="same",
     channels="same",
     geometry=None,
+    doc="""\
+DNG WarpRectilinear: each plane resampled through the radial and
+tangential lens model of the DNG specification's opcode. The optical
+center is (center_x * width, center_y * height), and R is the largest
+distance from it to a corner of the image, at least 1. A dest pixel at
+column x and row y lies (dx, dy) from the center, with normalized
+offset (nx, ny) = (dx, dy) / R and r2 = nx^2 + ny^2, held at most 1.
+It reads the source at the center plus ratio (dx, dy) plus
+R (2 kt0 nx ny + kt1 (r2 + 2 nx^2), 2 kt1 nx ny + kt0 (r2 + 2 ny^2)),
+where ratio = kr0 + kr1 r2 + kr2 r2^2 + kr3 r2^3 from radial_params,
+num_coeffs values per set of which at most 4 are read, and kt0 and kt1
+are two values per set of tangential_params, 0 when it is not set.
+num_planes is the number of sets: one set for every plane, or one per
+plane. The source position is held inside the image. With use_bicubic
+the source is read with the DNG SDK's bicubic kernel (A = -0.75, the
+position in 32nds of a pixel, the 16 weights scaled to sum to 1) and
+the result clamped to 0 to 1; otherwise it is read bilinearly and not
+clamped.""",
 )
 
 apply_gain_map = CatalogOp(
@@ -2946,15 +3034,15 @@ cfa_fix_bad_pixels_constant = CatalogOp(
 DNG FixBadPixelsConstant on a Bayer mosaic: a sample equal to constant
 becomes the mean of its same-colour neighbours that are not: the four
 diagonal ones of a green site, the four at distance 2 on the row and
-column of a red or blue site. On uint16, as in the SDK, constant is cut
-to 16 bits and the mean is rounded; on float32 constant is compared as
-given and the mean is not rounded. bayer_phase names the colour of the
+column of a red or blue site. On uint16 constant is cut to 16 bits and
+the mean is rounded, as the DNG SDK does; on float32 constant is
+compared as given and the mean is not rounded. bayer_phase names the colour of the
 first sample of the array's canvas as the DNG spec defines it (0 red,
-1 green on a red row, 2 green on a blue row, 3 blue; the SDK reads it
-the other way round), so a crop that keeps its parent's canvas keeps
-its parent's phase. The image edge is the array's readable rect: an
-oob_valid view's parent, else the array itself. A neighbour past it is
-replaced as the SDK does, by the sample of the same colour in the two
+1 green on a red row, 2 green on a blue row, 3 blue; the DNG SDK reads
+it the other way round), so a crop that keeps its parent's canvas
+keeps its parent's phase. The image edge is the array's readable rect:
+an oob_valid view's parent, else the array itself. A neighbour past it
+is replaced as the DNG SDK does, by the sample of the same colour in the two
 outer rows or columns. A sample with no good neighbour keeps the
 constant.""",
 )
