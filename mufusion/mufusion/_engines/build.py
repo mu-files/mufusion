@@ -929,6 +929,50 @@ def _checks_its_inputs(spec: CatalogOp) -> bool:
     return any(count is not None for count in spec.in_channels)
 
 
+_HUE_SAT_DTYPES = (np.dtype(np.uint16), np.dtype(np.float16), np.dtype(np.float32))
+
+
+def _check_hue_sat_models(
+    name: str, x: Any, attrs: Optional[Mapping[str, Any]], result: np.dtype
+) -> None:
+    """Raise for an HSV side the core engine does not convert.
+
+    The engine converts an HSV image's dtype only between float16 and
+    float32: a uint16 hue is in 65536ths of a turn, a uint8 one in half
+    degrees, and a float one in degrees. So it reads and writes HSV in
+    uint16, float16 or float32, and runs an HSV input of one of them to
+    an HSV output of another only between the floats.
+    """
+    attrs = attrs or {}
+    src_hsv = attrs.get("src_model") == "HSV"
+    dst_hsv = attrs.get("dst_model") == "HSV"
+    source = np.dtype(x.dtype)
+    for side, hsv, dtype in (("reads", src_hsv, source), ("writes", dst_hsv, result)):
+        if hsv and dtype not in _HUE_SAT_DTYPES:
+            raise NotImplementedError(
+                f"{name} {side} HSV of uint16, float16 or float32, not {dtype}; "
+                "map RGB instead, converting with mu.convert_colormodel before "
+                "or after the map"
+            )
+    if (
+        src_hsv
+        and dst_hsv
+        and source != result
+        and not (source.kind == "f" and result.kind == "f")
+    ):
+        raise NotImplementedError(
+            f"{name} from an HSV image of {source} to an HSV result of {result} is "
+            f"not supported; leave dtype {source}, or write RGB "
+            "(dst_model='RGB') and convert that with mu.convert_colormodel"
+        )
+
+
+_ENGINE_CHECKS = {
+    "rgb_apply_hue_sat_map": _check_hue_sat_models,
+    "rgb_apply_hue_sat_val_map": _check_hue_sat_models,
+}
+
+
 def emit(spec: CatalogOp, x: Any, /, *more: Any, **attrs: Any) -> Any:
     """Ask ``spec`` for its result meta and build a lazy node.
 
@@ -940,7 +984,8 @@ def emit(spec: CatalogOp, x: Any, /, *more: Any, **attrs: Any) -> Any:
     built. A node with its channels on axis 1 is checked here.
 
     An ``rgb_`` or ``cfa_`` op, an op that requires a 2D input, and an op
-    with a fixed channel count check those too. A result with a zero axis
+    with a fixed channel count check those too, and an op in
+    ``_ENGINE_CHECKS`` the limits of its attrs on the core engine. A result with a zero axis
     is an empty array, with no node. An op with no attributes stores
     ``None``.
 
@@ -980,6 +1025,9 @@ def emit(spec: CatalogOp, x: Any, /, *more: Any, **attrs: Any) -> Any:
     else:
         coerced = None
     out_meta = infer_out_meta(spec, x, coerced, *more)
+    engine_check = _ENGINE_CHECKS.get(name)
+    if engine_check is not None:
+        engine_check(name, x, coerced, np.dtype(out_meta.dtype))
     if 0 in out_meta.shape:
         return _empty_array(out_meta)
     wire = resolve_wire(spec, inputs, coerced)
