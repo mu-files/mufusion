@@ -244,3 +244,34 @@ def test_a_uint8_hsv_image_is_its_own_dtype_without_dtype(op) -> None:
         op, mu.Array(image), dtype="uint8", **_model_attrs("HSV", "HSV")
     ).realize()
     np.testing.assert_array_equal(got, expected)
+
+
+# The core engine's bounds at precision "default", in codes of 65535: a
+# uint16 image runs in fixed point and a float16 image in float16
+# arithmetic, where the CPU has the instructions, and both run the float32
+# path elsewhere. On these images the largest differences from "high" are
+# 15 codes for uint16 and 96 for float16, three float16 steps near 1.
+_DEFAULT_BOUND_CODES = {"uint16": 16.0, "float16": 128.0}
+
+
+@pytest.mark.parametrize("dtype", _SIXTEEN_BIT, ids=lambda d: np.dtype(d).name)
+@pytest.mark.parametrize("models", _MODELS, ids="-".join)
+@pytest.mark.parametrize("op", sorted(_OPS))
+def test_default_precision_is_within_the_core_engines_bound(op, models, dtype) -> None:
+    dtype = np.dtype(dtype)
+    src, dst = models
+    image = mu.Array(_source(src, dtype))
+    call = getattr(mu, op)
+    got = call(image, **_OPS[op], **_model_attrs(src, dst)).realize()
+    high = call(image, **_OPS[op], precision="high", **_model_attrs(src, dst)).realize()
+    assert got.dtype == dtype
+    off = np.abs(got.astype(np.float64) - high.astype(np.float64))
+    if dst == "HSV":
+        # A hue around the circle, in 65535ths of a turn.
+        turn = 65536.0 if dtype == np.uint16 else 360.0
+        off[..., 0] = np.minimum(off[..., 0], turn - off[..., 0]) * 65535.0 / turn
+    if dtype == np.float16:
+        off[..., 1:] *= 65535.0
+        if dst != "HSV":
+            off[..., 0] *= 65535.0
+    assert off.max() <= _DEFAULT_BOUND_CODES[dtype.name]
