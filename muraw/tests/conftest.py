@@ -25,6 +25,14 @@ HAS_VNG = importlib.util.find_spec("muraw_demosaic") is not None
 HAS_RCD = HAS_VNG and importlib.util.find_spec("muraw_demosaic._rcd") is not None
 
 
+def pytest_report_header(config):
+    """The engine binary the tests run on: a local build in mufusion's
+    ``_binaries/local/`` when there is one, else CI's."""
+    from mufusion._engines.core import _engine_load
+
+    return f"core engine: {_engine_load.engine_path}"
+
+
 # =============================================================================
 # Test Data Download
 # =============================================================================

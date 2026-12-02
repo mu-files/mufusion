@@ -5,6 +5,12 @@
 Built in private mufusion-engine (Rust/PyO3 + linked C++) and synced via
 copy_to_public.sh. One binary per platform (abi3, Python >= 3.12).
 
+The binaries in ``_binaries/`` are CI's, and are the ones committed. A
+build of the engine made on this machine goes to ``_binaries/local/``,
+which git ignores and no package ships, and is loaded in their place
+while it is there; ``engine_path`` names the file that was loaded, and
+the test runs print it in their header.
+
 This module is the Python loader only; the extension filename / PyInit symbol
 remain ``_core_engine``.
 """
@@ -18,7 +24,7 @@ import platform
 import sys
 from pathlib import Path
 
-__all__ = ["execute_graph", "version"]
+__all__ = ["engine_path", "execute_graph", "version"]
 
 
 def _is_android() -> bool:
@@ -47,9 +53,16 @@ def _host_tagged_name() -> str:
     return "_core_engine.linux-x86_64.abi3.so"
 
 
-def _load():
+def _engine_file() -> Path:
+    """The host's engine binary: a local build when there is one, else CI's."""
     name = _host_tagged_name()
-    path = Path(__file__).resolve().parent / "_binaries" / name
+    binaries = Path(__file__).resolve().parent / "_binaries"
+    local = binaries / "local" / name
+    return local if local.is_file() else binaries / name
+
+
+def _load():
+    path = _engine_file()
     if not path.is_file():
         raise ImportError(
             f"Native CoreEngine extension not found: {path}\n"
@@ -69,6 +82,7 @@ def _load():
     return mod
 
 
+engine_path = _engine_file()
 _mod = _load()
 execute_graph = _mod.execute_graph
 version = getattr(_mod, "version", None)

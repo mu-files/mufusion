@@ -9,6 +9,8 @@ __pycache__/
 !mufusion/mufusion/_engines/core/_binaries/*.so
 # *.py[cod] also matches *.pyd — allow Windows abi3 artifacts
 !mufusion/mufusion/_engines/core/_binaries/*.pyd
+# A local build of the engine, which the loader prefers; CI's are committed.
+mufusion/mufusion/_engines/core/_binaries/local/
 
 # Distribution / packaging
 .Python

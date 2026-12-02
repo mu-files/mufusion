@@ -2,4 +2,5 @@ include LICENSE
 recursive-include LICENSES *
 include README.md
 recursive-include mufusion/_engines/core/_binaries *
+prune mufusion/_engines/core/_binaries/local
 prune tests
