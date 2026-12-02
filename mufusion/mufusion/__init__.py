@@ -67,7 +67,12 @@ from mufusion._ops.axes import (
     swapaxes,
     transpose,
 )
-from mufusion._ops.color import convert_colormodel, matmul
+from mufusion._ops.color import (
+    convert_colormodel,
+    matmul,
+    rgb_apply_hue_sat_map,
+    rgb_apply_hue_sat_val_map,
+)
 from mufusion._ops.fill import (
     arange,
     full,
@@ -234,6 +239,8 @@ __all__ = [
     "repeat",
     "reshape",
     "resize",
+    "rgb_apply_hue_sat_map",
+    "rgb_apply_hue_sat_val_map",
     "right_shift",
     "rint",
     "rot90",

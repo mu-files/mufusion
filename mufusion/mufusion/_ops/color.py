@@ -331,3 +331,62 @@ def convert_colormodel(
         dst_model=dst_name,
         **attrs,
     )
+
+
+@with_catalog_definition(catalog.rgb_apply_hue_sat_map)
+def rgb_apply_hue_sat_map(x: ArrayLike, /, **attrs: Any) -> "Array":
+    """Apply a DNG HueSatMap of one value plane to ``x``.
+
+    The keyword arguments are the attrs of the catalog op defined below.
+    ``uint8``, ``uint16``, ``float16`` and ``float32`` images run, and
+    ``dtype`` sets the result's.
+
+    ``precision`` is ``"default"`` or ``"high"``. On the core engine,
+    ``"high"``, and a ``float32`` image at either, runs in float32 on a
+    table of float32 values. ``"default"`` trades precision for speed on
+    16-bit images:
+
+    - a ``uint16`` image, where the CPU has NEON, runs in integers: the
+      table is held as 16-bit fixed-point offsets with up to 14 fraction
+      bits, the hue in 65536ths of a turn, and S, V and the result in
+      15-bit fixed point;
+    - a ``float16`` image, on a CPU with float16 arithmetic, runs S, V,
+      the table's blend and the result in float16, of 11 significant
+      bits, on float16 table offsets, with the hue in 65536ths of a turn.
+
+    A ``uint8`` image runs as ``uint16``, or as ``float32`` with an HSV
+    side. How far a 16-bit result is from ``"high"``'s depends on the
+    table: a table steep in hue turns a small difference in the hue into
+    a larger one in the result.
+    """
+    return emit(catalog.rgb_apply_hue_sat_map, x, **attrs)
+
+
+@with_catalog_definition(catalog.rgb_apply_hue_sat_val_map)
+def rgb_apply_hue_sat_val_map(x: ArrayLike, /, **attrs: Any) -> "Array":
+    """Apply a DNG HueSatMap or LookTable of two or more value planes to
+    ``x``.
+
+    The keyword arguments are the attrs of the catalog op defined below.
+    ``uint8``, ``uint16``, ``float16`` and ``float32`` images run, and
+    ``dtype`` sets the result's.
+
+    ``precision`` is ``"default"`` or ``"high"``. On the core engine,
+    ``"high"``, and a ``float32`` image at either, runs in float32 on a
+    table of float32 values. ``"default"`` trades precision for speed on
+    16-bit images:
+
+    - a ``uint16`` image, where the CPU has NEON, runs in integers: the
+      table is held as 16-bit fixed-point offsets with up to 14 fraction
+      bits, the hue in 65536ths of a turn, and S, V and the result in
+      15-bit fixed point;
+    - a ``float16`` image, on a CPU with float16 arithmetic, runs S, V,
+      the table's blend and the result in float16, of 11 significant
+      bits, on float16 table offsets, with the hue in 65536ths of a turn.
+
+    A ``uint8`` image runs as ``uint16``, or as ``float32`` with an HSV
+    side. How far a 16-bit result is from ``"high"``'s depends on the
+    table: a table steep in hue turns a small difference in the hue into
+    a larger one in the result.
+    """
+    return emit(catalog.rgb_apply_hue_sat_val_map, x, **attrs)
