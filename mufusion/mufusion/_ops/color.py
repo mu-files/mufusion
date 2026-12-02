@@ -252,6 +252,13 @@ def _color_model_name(value: Any, key: str) -> str:
     return value
 
 
+# The models whose channels are not all scaled as convert_type scales them:
+# YUV and YCrCb center their chroma on each dtype's own delta, and HSV and
+# HLS have a hue unit of their own in each dtype. A change of dtype within
+# one of them is a convert_colormodel node.
+_ENCODED_MODELS = ("YUV", "YCrCb", "HSV", "HLS")
+
+
 @with_catalog_definition(catalog.convert_colormodel)
 def convert_colormodel(
     src: ArrayLike,
@@ -285,9 +292,11 @@ def convert_colormodel(
     ``dtype`` other than ``src``'s, computes in float32 either way.
 
     ``uint8``, ``uint16``, ``float16``, and ``float32`` run. A bool
-    raises ``NotImplementedError``. The same name on both sides returns
-    ``src.convert_type(dtype)``, which is ``src``, with no node, when
-    the dtype is the same.
+    raises ``NotImplementedError``. The same name on both sides with the
+    same dtype returns ``src``, with no node. For RGB and GRAY the same
+    name on both sides is ``src.convert_type(dtype)``; for YUV, YCrCb, HSV
+    and HLS it is not, since ``convert_type`` would scale a chroma
+    centered on 128 or a hue in half degrees as any other channel.
     """
     src_name = _color_model_name(src_model, "src_model")
     dst_name = _color_model_name(dst_model, "dst_model")
@@ -298,7 +307,9 @@ def convert_colormodel(
             "convert_colormodel of a bool array is not supported; "
             "the dtypes are uint8, uint16, float16, and float32"
         )
-    if src_name == dst_name:
+    if src_name == dst_name and (
+        out_dtype == array.dtype or src_name not in _ENCODED_MODELS
+    ):
         return array.convert_type(out_dtype)
     # The engine reads axis 0 of a 3-axis array as frames, so a
     # channels-first image converted to gray is moved to channels last

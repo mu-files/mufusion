@@ -153,8 +153,6 @@ def test_a_uint16_hsv_image_is_the_map_of_its_rgb(op: str) -> None:
 
 
 _DTYPES = [np.uint8, np.uint16, np.float16, np.float32]
-_RESULTS = [np.uint16, np.float16, np.float32]
-_HUE_SAT_DTYPES = {np.dtype(np.uint16), np.dtype(np.float16), np.dtype(np.float32)}
 
 
 def _source(model: str, dtype) -> np.ndarray:
@@ -163,59 +161,47 @@ def _source(model: str, dtype) -> np.ndarray:
     return _rgb().convert_type(dtype).realize()
 
 
+def _degrees_per_hue_code(dtype: np.dtype) -> float:
+    """A uint8 hue is in half degrees, a uint16 one in 65536ths of a
+    turn, and a float one in degrees."""
+    return {"uint8": 2.0, "uint16": 360.0 / 65536.0}.get(dtype.name, 1.0)
+
+
 def _units(image: np.ndarray, model: str) -> np.ndarray:
     """``image`` in float64, an HSV hue in degrees and every other channel
     0 to 1."""
     values = image.astype(np.float64)
-    if image.dtype == np.uint16:
-        values /= 65535.0
+    if image.dtype.kind == "u":
+        values /= np.iinfo(image.dtype).max
         if model == "HSV":
-            values[..., 0] *= 65535.0 * 360.0 / 65536.0
+            values[..., 0] = image[..., 0] * _degrees_per_hue_code(image.dtype)
     return values
 
 
-def _runs(src: str, dst: str, source, result) -> bool:
-    """Whether the core engine runs the map from ``src`` in ``source`` to
-    ``dst`` in ``result``: an HSV side is uint16, float16 or float32, and
-    only floats convert from an HSV input to an HSV output."""
-    source, result = np.dtype(source), np.dtype(result)
-    if src == "HSV" and source not in _HUE_SAT_DTYPES:
-        return False
-    if dst == "HSV" and result not in _HUE_SAT_DTYPES:
-        return False
-    both_hsv = src == dst == "HSV"
-    return not both_hsv or source == result or (source.kind == result.kind == "f")
+def _model_attrs(src: str, dst: str) -> dict:
+    return {"src_model": src, "dst_model": dst}
 
 
 _MODELS = [("RGB", "RGB"), ("RGB", "HSV"), ("HSV", "RGB"), ("HSV", "HSV")]
-_RUN_CASES = [
-    pytest.param(
-        models,
-        source,
-        result,
-        id=f"{'-'.join(models)}-{np.dtype(source)}-{np.dtype(result)}",
-    )
-    for models in _MODELS
-    for source in _DTYPES
-    for result in _RESULTS
-    if _runs(*models, source, result)
-]
 
 
-@pytest.mark.parametrize("models, source, result", _RUN_CASES)
+@pytest.mark.parametrize("result", _DTYPES, ids=lambda d: np.dtype(d).name)
+@pytest.mark.parametrize("source", _DTYPES, ids=lambda d: np.dtype(d).name)
+@pytest.mark.parametrize("models", _MODELS, ids="-".join)
 @pytest.mark.parametrize("op", sorted(_OPS))
 def test_dtype_gives_the_float32_map_in_the_result_dtype(
     op, models, source, result
 ) -> None:
     # Each pair of dtypes and models gives the float32 map of the input,
-    # in the result's dtype and range, within that dtype's rounding.
+    # in the result's dtype and range, within that dtype's rounding. An
+    # HSV side converts its dtype as convert_colormodel from HSV to HSV
+    # does, its hue from one dtype's unit to the other's.
     src, dst = models
+    result = np.dtype(result)
     image = _source(src, source)
-    got = _apply(
-        op, mu.Array(image), dtype=np.dtype(result).name, **_model_attrs(src, dst)
-    )
+    got = _apply(op, mu.Array(image), dtype=result.name, **_model_attrs(src, dst))
     got = got.realize()
-    assert got.dtype == np.dtype(result)
+    assert got.dtype == result
     as_rgb = (
         mu.convert_colormodel(mu.Array(image), "HSV", "RGB", np.float32)
         if src == "HSV"
@@ -225,47 +211,36 @@ def test_dtype_gives_the_float32_map_in_the_result_dtype(
         _apply(op, as_rgb, **_model_attrs("RGB", dst)).realize().astype(np.float64)
     )
     got = _units(got, dst)
-    if np.dtype(result) == np.uint16:
-        # A float RGB input is quantized to uint16 before an HSV uint16
-        # result is mapped from it, since no convert is right after it.
-        codes = (
-            8 if src == "RGB" and dst == "HSV" and np.dtype(source).kind == "f" else 2
-        )
-        tolerance = dict(atol=codes / 65535.0, rtol=0.0)
-    elif np.dtype(result) == np.float16:
+    if result.kind == "u":
+        # One code for uint8, and two for uint16, whose code is finer than
+        # a float32 result of a 16-bit input holds.
+        codes = 1 if result == np.uint8 else 2
+        tolerance = dict(atol=codes / np.iinfo(result).max, rtol=0.0)
+        hue_atol = codes * _degrees_per_hue_code(result)
+    elif result == np.float16:
         tolerance = dict(atol=2.0**-14, rtol=2.0**-10)
+        hue_atol = 2.0**-14 * 360.0
     else:
         tolerance = dict(atol=1e-5, rtol=1e-6)
+        hue_atol = 1e-5 * 360.0
     if dst == "HSV":
         hue_got, hue_expected = got[..., 0], expected[..., 0]
         turn = np.round((hue_got - hue_expected) / 360.0) * 360.0
-        hue_tolerance = dict(tolerance, atol=tolerance["atol"] * 360.0)
-        np.testing.assert_allclose(hue_got - turn, hue_expected, **hue_tolerance)
+        np.testing.assert_allclose(
+            hue_got - turn, hue_expected, rtol=tolerance["rtol"], atol=hue_atol
+        )
         got, expected = got[..., 1:], expected[..., 1:]
     np.testing.assert_allclose(got, expected, **tolerance)
 
 
-def _model_attrs(src: str, dst: str) -> dict:
-    return {"src_model": src, "dst_model": dst}
-
-
-@pytest.mark.parametrize(
-    "models, source, result",
-    [
-        (("HSV", "RGB"), np.uint8, None),
-        (("RGB", "HSV"), np.uint8, None),
-        (("HSV", "HSV"), np.uint8, None),
-        (("HSV", "HSV"), np.uint16, np.float32),
-        (("HSV", "HSV"), np.float32, np.uint16),
-        (("HSV", "HSV"), np.float16, np.uint16),
-    ],
-)
 @pytest.mark.parametrize("op", sorted(_OPS))
-def test_an_hsv_side_it_cannot_convert_raises(op, models, source, result) -> None:
-    # A uint8 hue is in half degrees and a uint16 one in 65536ths of a
-    # turn, which a convert of the dtype does not rescale.
-    src, dst = models
-    image = mu.Array(_source(src, source))
-    dtype = {} if result is None else {"dtype": np.dtype(result).name}
-    with pytest.raises(NotImplementedError, match="HSV"):
-        _apply(op, image, **_model_attrs(src, dst), **dtype)
+def test_a_uint8_hsv_image_is_its_own_dtype_without_dtype(op) -> None:
+    # A uint8 HSV image, whose hue is in half degrees, gives a uint8 HSV
+    # result, the float32 map within a code.
+    image = _source("HSV", np.uint8)
+    got = _apply(op, mu.Array(image), **_model_attrs("HSV", "HSV")).realize()
+    assert got.dtype == np.uint8
+    expected = _apply(
+        op, mu.Array(image), dtype="uint8", **_model_attrs("HSV", "HSV")
+    ).realize()
+    np.testing.assert_array_equal(got, expected)

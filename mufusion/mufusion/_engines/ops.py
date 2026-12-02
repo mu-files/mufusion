@@ -2204,8 +2204,10 @@ one; an integer result still saturates. How far it may differ is
 documented with each engine. With high, the result is the float32
 one.
 
-The same model on both sides is not a node: the caller returns the
-input converted to dtype.""",
+The same model on both sides converts the dtype as above: each
+channel's range, a YUV or YCrCb chroma from the input's delta to the
+result's, and an HSV or HLS hue from the input's unit to the
+result's, read modulo 360 as the inverse reads it.""",
 )
 
 lut = CatalogOp(
@@ -2617,20 +2619,22 @@ each axis, and its result is NaN in every sample.
 
 The result has the input's dtype, or dtype when it is set, as
 convert_colormodel's does. RGB, and S and V, are in the dtype's range,
-0 to 1 for a float and 0 to 65535 for uint16, and a dtype other than
-the input's converts the range; an integer result is rounded to
-nearest, a half to even, and saturated.
+0 to 1 for a float, 0 to 255 for uint8 and 0 to 65535 for uint16, and
+a dtype other than the input's converts the range; an integer result
+is rounded to nearest, a half to even, and saturated.
 
 src_model and dst_model, RGB when not set, name the model the op reads
 and the one it writes, each RGB or HSV. An HSV image is
-convert_colormodel's HSV: H in degrees for a float and in 65536ths of
-a turn for uint16, S and V in the dtype's range. The op reads an HSV
+convert_colormodel's HSV: H in degrees for a float, in half degrees
+for uint8 and in 65536ths of a turn for uint16, S and V in the dtype's
+range, and a dtype other than the input's converts each channel as
+convert_colormodel from HSV to HSV does. The op reads an HSV
 pixel as convert_colormodel's HSV to RGB does, a hue modulo a turn and
 S and V by the same formulas with no clamp, and applies the map to it
 with no conversion, so an HSV input gives what converting it to RGB
 with convert_colormodel and then applying the map gives, within
 float32 rounding; an HSV output is the map's H, S and V, H in [0, 360)
-degrees or its uint16 code. A NaN hue, saturation or value of an HSV
+degrees or its code. A NaN hue, saturation or value of an HSV
 pixel stays NaN in that sample of a float HSV result, and makes every
 sample of a float RGB result NaN.
 
