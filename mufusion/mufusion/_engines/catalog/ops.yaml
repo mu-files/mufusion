@@ -1995,8 +1995,10 @@ ops:
   # S and V by the same formulas with no clamp, and applies the map to it
   # with no conversion, so an HSV input gives what converting it to RGB
   # with convert_colormodel and then applying the map gives, within
-  # float32 rounding; an HSV output is the map's H, S and V, H in [0, 360)
-  # degrees or its code. A NaN hue, saturation or value of an HSV
+  # float32 rounding; an HSV output is the map's H, S and V, stored as
+  # convert_colormodel stores them: H in degrees, 0 to 360, for a float,
+  # where a hue that rounds to a full turn in the result's dtype is 360,
+  # or its code. A NaN hue, saturation or value of an HSV
   # pixel stays NaN in that sample of a float HSV result, and makes every
   # sample of a float RGB result NaN.
   #

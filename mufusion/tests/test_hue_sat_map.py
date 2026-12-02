@@ -66,7 +66,7 @@ def test_an_hsv_input_is_the_map_of_its_rgb(op: str) -> None:
 def test_an_hsv_output_is_the_hsv_of_the_rgb_result(op: str) -> None:
     rgb = _rgb()
     got = _apply(op, rgb, dst_model="HSV").realize()
-    assert got[..., 0].min() >= 0.0 and got[..., 0].max() < 360.0
+    assert got[..., 0].min() >= 0.0 and got[..., 0].max() <= 360.0
     np.testing.assert_allclose(
         _to_rgb(mu.Array(got)).realize(), _apply(op, rgb).realize(), atol=2e-6
     )
