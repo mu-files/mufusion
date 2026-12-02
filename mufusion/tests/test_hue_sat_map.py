@@ -91,15 +91,6 @@ def test_an_hsv_hue_is_read_modulo_a_turn(op: str) -> None:
     np.testing.assert_allclose(got, expected, atol=1e-4)
 
 
-@pytest.mark.parametrize("op", sorted(_OPS))
-def test_an_hsv_side_gives_the_exact_lookup_at_default_precision(op: str) -> None:
-    hsv = mu.Array(_to_hsv(_rgb()).realize())
-    ops = getattr(mu, op)
-    default = ops(hsv, **_OPS[op], src_model="HSV").realize()
-    high = ops(hsv, **_OPS[op], src_model="HSV", precision="high").realize()
-    np.testing.assert_array_equal(default, high)
-
-
 @pytest.mark.parametrize("model", ["GRAY", "YUV", "YCrCb", "HLS"])
 def test_a_model_other_than_rgb_or_hsv_is_rejected(model: str) -> None:
     op = "rgb_apply_hue_sat_map"

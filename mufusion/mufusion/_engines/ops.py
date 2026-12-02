@@ -2641,9 +2641,11 @@ pixel stays NaN in that sample of a float HSV result, and makes every
 sample of a float RGB result NaN.
 
 precision is default when it is not set. With default, an engine may
-read the map through a faster approximation, within the error it
-documents. With high, the result is the DNG bilinear lookup. An op
-with an HSV side gives the DNG bilinear lookup whatever precision is.""",
+compute at a lower precision than float32, for an image of any dtype,
+a float32 one's included, and read the map in a narrower format, so
+the result may differ from the DNG bilinear lookup; how far is
+documented with each engine. With high, the result is the DNG
+bilinear lookup.""",
 )
 
 rgb_apply_hue_sat_val_map = CatalogOp(

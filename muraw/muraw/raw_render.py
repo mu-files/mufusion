@@ -4483,6 +4483,7 @@ def _render_camera_rgb(
                     map_data=map_flat,
                     hue_divs=int(hue_divs),
                     sat_divs=int(sat_divs),
+                    precision="high",
                 )
             else:
                 rgb_t = mu.rgb_apply_hue_sat_val_map(
@@ -4491,6 +4492,7 @@ def _render_camera_rgb(
                     hue_divs=int(hue_divs),
                     sat_divs=int(sat_divs),
                     val_divs=int(val_divs),
+                    precision="high",
                 )
 
         # =====================================================================
@@ -4663,6 +4665,7 @@ def _render_camera_rgb(
                     map_data=look_flat,
                     hue_divs=int(look_hue_divs),
                     sat_divs=int(look_sat_divs),
+                    precision="high",
                 )
             else:
                 rgb_exposed = mu.rgb_apply_hue_sat_val_map(
@@ -4671,6 +4674,7 @@ def _render_camera_rgb(
                     hue_divs=int(look_hue_divs),
                     sat_divs=int(look_sat_divs),
                     val_divs=int(look_val_divs),
+                    precision="high",
                 )
 
             # Start combined curve with identity (exposure_ramp already applied to pixels)
