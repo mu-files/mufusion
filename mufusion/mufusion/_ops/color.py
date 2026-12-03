@@ -286,10 +286,20 @@ def convert_colormodel(
     ``precision`` is ``"default"`` or ``"high"``. With ``"default"``, on
     the core engine, a matrix model's ``uint8`` result is within one
     code of the exact value rounded, a ``uint16`` result within 13
-    codes, and a ``float16`` result within 0.002; HSV and HLS of a
-    ``uint8`` image run in float16 on a CPU with float16 arithmetic,
-    within one code of the float32 result. A ``float32`` image, or a
-    ``dtype`` other than ``src``'s, computes in float32 either way.
+    codes, and a ``float16`` result within 0.002. HSV and HLS run at the
+    image's own depth there:
+
+    - a ``uint8`` image, on a CPU with float16 arithmetic, in float16,
+      within one code of the float32 result;
+    - a ``uint16`` image, where the CPU has NEON, in integers: the hue in
+      65536ths of a turn, the divides of the conversion to HSV or HLS in
+      float32, and the conversion back to RGB in 15-bit fixed point;
+    - a ``float16`` image, on a CPU with float16 arithmetic, in float16,
+      of 11 significant bits, with the hue of the conversion back to RGB
+      in 65536ths of a turn.
+
+    A ``float32`` image, or a ``dtype`` other than ``src``'s, computes
+    in float32 either way.
 
     ``uint8``, ``uint16``, ``float16``, and ``float32`` run. A bool
     raises ``NotImplementedError``. The same name on both sides with the
