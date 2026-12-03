@@ -103,7 +103,7 @@ class OpMeta:
     op: Op
     requires_2d: bool = False
     is_cfa: bool = False
-    is_rgb: bool = False
+    is_3chan: bool = False
 
     @property
     def name(self) -> str:
@@ -151,7 +151,7 @@ class CatalogOp:
 
 
 add_scalar = CatalogOp(
-    meta=OpMeta(op=Op.add_scalar, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.add_scalar, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -204,7 +204,7 @@ to div_scalar takes a numeric dtype.""",
 )
 
 sub_scalar = CatalogOp(
-    meta=OpMeta(op=Op.sub_scalar, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.sub_scalar, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -245,7 +245,7 @@ defines them.""",
 )
 
 mul_scalar = CatalogOp(
-    meta=OpMeta(op=Op.mul_scalar, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.mul_scalar, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -279,7 +279,7 @@ is rounded are as add_scalar defines them.""",
 )
 
 div_scalar = CatalogOp(
-    meta=OpMeta(op=Op.div_scalar, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.div_scalar, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -320,7 +320,9 @@ names. value and per_frame are as add_scalar defines them.""",
 )
 
 floor_div_scalar = CatalogOp(
-    meta=OpMeta(op=Op.floor_div_scalar, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(
+        op=Op.floor_div_scalar, requires_2d=False, is_cfa=False, is_3chan=False
+    ),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -363,7 +365,7 @@ reverse puts value first.""",
 )
 
 minimum_scalar = CatalogOp(
-    meta=OpMeta(op=Op.minimum_scalar, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.minimum_scalar, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -400,7 +402,7 @@ be a different NaN in each place.""",
 )
 
 maximum_scalar = CatalogOp(
-    meta=OpMeta(op=Op.maximum_scalar, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.maximum_scalar, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -437,7 +439,7 @@ be a different NaN in each place.""",
 )
 
 add = CatalogOp(
-    meta=OpMeta(op=Op.add, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.add, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
@@ -475,7 +477,7 @@ every value of both inputs, and for divide and hypot it is a float.""",
 )
 
 subtract = CatalogOp(
-    meta=OpMeta(op=Op.subtract, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.subtract, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
@@ -498,7 +500,7 @@ rounded and saturated, as add defines.""",
 )
 
 multiply = CatalogOp(
-    meta=OpMeta(op=Op.multiply, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.multiply, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
@@ -521,7 +523,7 @@ rounded and saturated, as add defines.""",
 )
 
 divide = CatalogOp(
-    meta=OpMeta(op=Op.divide, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.divide, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
@@ -545,7 +547,7 @@ or the float dtype names.""",
 )
 
 floor_divide = CatalogOp(
-    meta=OpMeta(op=Op.floor_divide, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.floor_divide, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
@@ -571,7 +573,7 @@ are NaN, and -0 keeps its sign.""",
 )
 
 minimum = CatalogOp(
-    meta=OpMeta(op=Op.minimum, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.minimum, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
@@ -597,7 +599,7 @@ array, except that a NaN result may be a different NaN in each place.""",
 )
 
 maximum = CatalogOp(
-    meta=OpMeta(op=Op.maximum, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.maximum, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
@@ -623,7 +625,7 @@ array, except that a NaN result may be a different NaN in each place.""",
 )
 
 logical_and = CatalogOp(
-    meta=OpMeta(op=Op.logical_and, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.logical_and, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
@@ -643,7 +645,7 @@ or are 1 and are read at index 0 for every output index.""",
 )
 
 logical_or = CatalogOp(
-    meta=OpMeta(op=Op.logical_or, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.logical_or, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
@@ -657,7 +659,7 @@ logical_and defines.""",
 )
 
 logical_xor = CatalogOp(
-    meta=OpMeta(op=Op.logical_xor, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.logical_xor, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
@@ -671,7 +673,7 @@ logical_and defines.""",
 )
 
 logical_not = CatalogOp(
-    meta=OpMeta(op=Op.logical_not, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.logical_not, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -685,7 +687,7 @@ result is bool.""",
 )
 
 bitwise_and = CatalogOp(
-    meta=OpMeta(op=Op.bitwise_and, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.bitwise_and, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
@@ -720,7 +722,7 @@ inputs.""",
 )
 
 bitwise_or = CatalogOp(
-    meta=OpMeta(op=Op.bitwise_or, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.bitwise_or, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
@@ -743,7 +745,7 @@ defines.""",
 )
 
 bitwise_xor = CatalogOp(
-    meta=OpMeta(op=Op.bitwise_xor, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.bitwise_xor, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
@@ -766,7 +768,7 @@ bitwise_and defines.""",
 )
 
 bitwise_not = CatalogOp(
-    meta=OpMeta(op=Op.bitwise_not, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.bitwise_not, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -780,7 +782,7 @@ the input's dtype. A bool exchanges 0 and 1.""",
 )
 
 left_shift = CatalogOp(
-    meta=OpMeta(op=Op.left_shift, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.left_shift, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
@@ -807,7 +809,7 @@ result, where NumPy's is int8.""",
 )
 
 right_shift = CatalogOp(
-    meta=OpMeta(op=Op.right_shift, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.right_shift, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
@@ -830,7 +832,7 @@ with the rules left_shift defines.""",
 )
 
 bitwise_count = CatalogOp(
-    meta=OpMeta(op=Op.bitwise_count, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.bitwise_count, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -843,7 +845,7 @@ The number of set bits in each sample, written as uint8.""",
 )
 
 sqrt = CatalogOp(
-    meta=OpMeta(op=Op.sqrt, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.sqrt, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -858,7 +860,7 @@ a uint16 input gives float32.""",
 )
 
 cbrt = CatalogOp(
-    meta=OpMeta(op=Op.cbrt, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.cbrt, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -874,7 +876,7 @@ bool or uint8 input gives float16, and a uint16 input gives float32.""",
 )
 
 sin = CatalogOp(
-    meta=OpMeta(op=Op.sin, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.sin, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -889,7 +891,7 @@ input gives float16, and a uint16 input gives float32.""",
 )
 
 cos = CatalogOp(
-    meta=OpMeta(op=Op.cos, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.cos, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -904,7 +906,7 @@ uint8 input gives float16, and a uint16 input gives float32.""",
 )
 
 tan = CatalogOp(
-    meta=OpMeta(op=Op.tan, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.tan, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -919,7 +921,7 @@ uint8 input gives float16, and a uint16 input gives float32.""",
 )
 
 arcsin = CatalogOp(
-    meta=OpMeta(op=Op.arcsin, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.arcsin, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -934,7 +936,7 @@ bool or uint8 input gives float16, and a uint16 input gives float32.""",
 )
 
 arccos = CatalogOp(
-    meta=OpMeta(op=Op.arccos, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.arccos, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -949,7 +951,7 @@ bool or uint8 input gives float16, and a uint16 input gives float32.""",
 )
 
 arctan = CatalogOp(
-    meta=OpMeta(op=Op.arctan, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.arctan, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -965,7 +967,7 @@ float32.""",
 )
 
 exp = CatalogOp(
-    meta=OpMeta(op=Op.exp, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.exp, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -981,7 +983,7 @@ gives float16, and a uint16 input gives float32.""",
 )
 
 exp2 = CatalogOp(
-    meta=OpMeta(op=Op.exp2, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.exp2, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -997,7 +999,7 @@ float16, and a uint16 input gives float32.""",
 )
 
 expm1 = CatalogOp(
-    meta=OpMeta(op=Op.expm1, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.expm1, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -1013,7 +1015,7 @@ input gives float32.""",
 )
 
 log = CatalogOp(
-    meta=OpMeta(op=Op.log, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.log, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -1029,7 +1031,7 @@ and a uint16 input gives float32.""",
 )
 
 log2 = CatalogOp(
-    meta=OpMeta(op=Op.log2, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.log2, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -1046,7 +1048,7 @@ float32.""",
 )
 
 log10 = CatalogOp(
-    meta=OpMeta(op=Op.log10, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.log10, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -1062,7 +1064,7 @@ and a uint16 input gives float32.""",
 )
 
 log1p = CatalogOp(
-    meta=OpMeta(op=Op.log1p, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.log1p, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -1078,7 +1080,7 @@ uint8 input gives float16, and a uint16 input gives float32.""",
 )
 
 rint = CatalogOp(
-    meta=OpMeta(op=Op.rint, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.rint, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -1093,7 +1095,7 @@ uint8 input gives float16, and a uint16 input gives float32.""",
 )
 
 floor = CatalogOp(
-    meta=OpMeta(op=Op.floor, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.floor, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -1107,7 +1109,7 @@ input's dtype. A bool or integer sample is unchanged.""",
 )
 
 ceil = CatalogOp(
-    meta=OpMeta(op=Op.ceil, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.ceil, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -1121,7 +1123,7 @@ input's dtype. A bool or integer sample is unchanged.""",
 )
 
 trunc = CatalogOp(
-    meta=OpMeta(op=Op.trunc, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.trunc, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -1135,7 +1137,7 @@ bool or integer sample is unchanged, and trunc of -0 is -0.""",
 )
 
 abs = CatalogOp(
-    meta=OpMeta(op=Op.abs, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.abs, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -1150,7 +1152,7 @@ a NaN.""",
 )
 
 negative = CatalogOp(
-    meta=OpMeta(op=Op.negative, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.negative, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -1165,7 +1167,7 @@ integer result saturates, so a uint8 or uint16 sample becomes 0.""",
 )
 
 round = CatalogOp(
-    meta=OpMeta(op=Op.round, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.round, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -1193,7 +1195,7 @@ unchanged.""",
 )
 
 hypot = CatalogOp(
-    meta=OpMeta(op=Op.hypot, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.hypot, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
@@ -1220,7 +1222,7 @@ inputs cast to that float.""",
 )
 
 power = CatalogOp(
-    meta=OpMeta(op=Op.power, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.power, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
@@ -1272,7 +1274,7 @@ negative zero loses its sign.""",
 )
 
 arctan2 = CatalogOp(
-    meta=OpMeta(op=Op.arctan2, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.arctan2, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
@@ -1300,7 +1302,7 @@ float.""",
 )
 
 composite = CatalogOp(
-    meta=OpMeta(op=Op.composite, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.composite, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None, None),
     n_inputs=2,
     variable_input=True,
@@ -1390,7 +1392,7 @@ is nonzero. Values are not rescaled; uint8 200 in a float32 base is
 )
 
 fill = CatalogOp(
-    meta=OpMeta(op=Op.fill, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.fill, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(),
     n_inputs=0,
     variable_input=False,
@@ -1414,7 +1416,7 @@ dtype, as a result is stored.""",
 )
 
 ramp = CatalogOp(
-    meta=OpMeta(op=Op.ramp, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.ramp, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(),
     n_inputs=0,
     variable_input=False,
@@ -1458,7 +1460,9 @@ row. stop, when set, replaces the last sample on that axis.""",
 )
 
 radial_polynomial = CatalogOp(
-    meta=OpMeta(op=Op.radial_polynomial, requires_2d=True, is_cfa=False, is_rgb=False),
+    meta=OpMeta(
+        op=Op.radial_polynomial, requires_2d=True, is_cfa=False, is_3chan=False
+    ),
     in_channels=(),
     n_inputs=0,
     variable_input=False,
@@ -1528,7 +1532,7 @@ from (center_x, center_y) divided by radius.""",
 )
 
 view = CatalogOp(
-    meta=OpMeta(op=Op.view, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.view, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -1603,7 +1607,7 @@ past the window, as each attr's comment below says.""",
 )
 
 pad = CatalogOp(
-    meta=OpMeta(op=Op.pad, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.pad, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -1696,7 +1700,7 @@ no channel pad. The fill is rounded and saturated to the dtype.""",
 )
 
 tile = CatalogOp(
-    meta=OpMeta(op=Op.tile, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.tile, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -1751,7 +1755,7 @@ col_reps: dest column x reads source column
 )
 
 take = CatalogOp(
-    meta=OpMeta(op=Op.take, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.take, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -1782,7 +1786,7 @@ in range of the source; indices may repeat, skip, and reorder.""",
 )
 
 resize = CatalogOp(
-    meta=OpMeta(op=Op.resize, requires_2d=True, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.resize, requires_2d=True, is_cfa=False, is_3chan=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -1884,7 +1888,7 @@ integer result is rounded to nearest and saturated.""",
 )
 
 orientation = CatalogOp(
-    meta=OpMeta(op=Op.orientation, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.orientation, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -1911,7 +1915,7 @@ swap height and width. The canvas turns with the image.""",
 )
 
 transpose = CatalogOp(
-    meta=OpMeta(op=Op.transpose, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.transpose, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -1934,7 +1938,7 @@ the op that moves an array between CHW and packed.""",
 )
 
 reshape = CatalogOp(
-    meta=OpMeta(op=Op.reshape, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.reshape, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -1957,7 +1961,7 @@ the same sample count as the input. The dtype does not change.""",
 )
 
 cfa_demosaic = CatalogOp(
-    meta=OpMeta(op=Op.cfa_demosaic, requires_2d=True, is_cfa=True, is_rgb=False),
+    meta=OpMeta(op=Op.cfa_demosaic, requires_2d=True, is_cfa=True, is_3chan=False),
     in_channels=(1,),
     n_inputs=1,
     variable_input=False,
@@ -2006,7 +2010,7 @@ parent's pattern.""",
 )
 
 matmul = CatalogOp(
-    meta=OpMeta(op=Op.matmul, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.matmul, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -2076,7 +2080,7 @@ computed in float32.""",
 
 convert_colormodel = CatalogOp(
     meta=OpMeta(
-        op=Op.convert_colormodel, requires_2d=False, is_cfa=False, is_rgb=False
+        op=Op.convert_colormodel, requires_2d=False, is_cfa=False, is_3chan=False
     ),
     in_channels=(None,),
     n_inputs=1,
@@ -2206,12 +2210,14 @@ one; an integer result still saturates. How far it may differ is
 documented with each engine. With high, the result is the float32
 one.
 
-The same model on both sides is not a node: the caller returns the
-input converted to dtype.""",
+The same model on both sides converts the dtype as above: each
+channel's range, a YUV or YCrCb chroma from the input's delta to the
+result's, and an HSV or HLS hue from the input's unit to the
+result's, read modulo 360 as the inverse reads it.""",
 )
 
 lut = CatalogOp(
-    meta=OpMeta(op=Op.lut, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.lut, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -2237,7 +2243,7 @@ either end reads that end's entry, and a NaN sample reads lut[0], as
 )
 
 convert_dtype = CatalogOp(
-    meta=OpMeta(op=Op.convert_dtype, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.convert_dtype, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -2288,7 +2294,7 @@ rounded to float16. A float result is not clamped to 0 to 1.""",
 )
 
 cast_dtype = CatalogOp(
-    meta=OpMeta(op=Op.cast_dtype, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.cast_dtype, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -2319,7 +2325,7 @@ dtype.""",
 )
 
 mono_lut = CatalogOp(
-    meta=OpMeta(op=Op.mono_lut, requires_2d=False, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.mono_lut, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(1,),
     n_inputs=1,
     variable_input=False,
@@ -2357,7 +2363,7 @@ range (dst_bits). A NaN sample reads lut[0], as 0 does.""",
 )
 
 rgb_transform = CatalogOp(
-    meta=OpMeta(op=Op.rgb_transform, requires_2d=False, is_cfa=False, is_rgb=True),
+    meta=OpMeta(op=Op.rgb_transform, requires_2d=False, is_cfa=False, is_3chan=True),
     in_channels=(3,),
     n_inputs=1,
     variable_input=False,
@@ -2419,7 +2425,7 @@ NaN sample is taken as 0 there, for the order as for the table.""",
 )
 
 cfa_normalize_raw = CatalogOp(
-    meta=OpMeta(op=Op.cfa_normalize_raw, requires_2d=True, is_cfa=True, is_rgb=False),
+    meta=OpMeta(op=Op.cfa_normalize_raw, requires_2d=True, is_cfa=True, is_3chan=False),
     in_channels=(1,),
     n_inputs=1,
     variable_input=False,
@@ -2482,7 +2488,7 @@ black.""",
 )
 
 rgb_normalize_raw = CatalogOp(
-    meta=OpMeta(op=Op.rgb_normalize_raw, requires_2d=True, is_cfa=False, is_rgb=True),
+    meta=OpMeta(op=Op.rgb_normalize_raw, requires_2d=True, is_cfa=False, is_3chan=True),
     in_channels=(3,),
     n_inputs=1,
     variable_input=False,
@@ -2538,7 +2544,7 @@ WhiteLevel scaled, with the attrs and rules cfa_normalize_raw defines.""",
 
 rgb_apply_hue_sat_map = CatalogOp(
     meta=OpMeta(
-        op=Op.rgb_apply_hue_sat_map, requires_2d=False, is_cfa=False, is_rgb=True
+        op=Op.rgb_apply_hue_sat_map, requires_2d=False, is_cfa=False, is_3chan=True
     ),
     in_channels=(3,),
     n_inputs=1,
@@ -2562,6 +2568,32 @@ rgb_apply_hue_sat_map = CatalogOp(
   },
   {
     "count": 1,
+    "key": "src_model",
+    "optional": true,
+    "type": "string",
+    "values": {
+      "HSV": 4,
+      "RGB": 0
+    }
+  },
+  {
+    "count": 1,
+    "key": "dst_model",
+    "optional": true,
+    "type": "string",
+    "values": {
+      "HSV": 4,
+      "RGB": 0
+    }
+  },
+  {
+    "count": 1,
+    "key": "dtype",
+    "optional": true,
+    "type": "string"
+  },
+  {
+    "count": 1,
     "key": "precision",
     "optional": true,
     "type": "string",
@@ -2578,7 +2610,7 @@ rgb_apply_hue_sat_map = CatalogOp(
   }
 ]""")
     ),
-    dtype="dtype:float32",
+    dtype="attr:dtype|same",
     channels="n:3",
     geometry=None,
     doc="""\
@@ -2591,14 +2623,40 @@ DNG table, hue-major within a plane: [hue][sat][3] of
 a NaN hue, saturation and value; it reads the table's first entry on
 each axis, and its result is NaN in every sample.
 
+The result has the input's dtype, or dtype when it is set, as
+convert_colormodel's does. RGB, and S and V, are in the dtype's range,
+0 to 1 for a float, 0 to 255 for uint8 and 0 to 65535 for uint16, and
+a dtype other than the input's converts the range; an integer result
+is rounded to nearest, a half to even, and saturated.
+
+src_model and dst_model, RGB when not set, name the model the op reads
+and the one it writes, each RGB or HSV. An HSV image is
+convert_colormodel's HSV: H in degrees for a float, in half degrees
+for uint8 and in 65536ths of a turn for uint16, S and V in the dtype's
+range, and a dtype other than the input's converts each channel as
+convert_colormodel from HSV to HSV does. The op reads an HSV
+pixel as convert_colormodel's HSV to RGB does, a hue modulo a turn and
+S and V by the same formulas with no clamp, and applies the map to it
+with no conversion, so an HSV input gives what converting it to RGB
+with convert_colormodel and then applying the map gives, within
+float32 rounding; an HSV output is the map's H, S and V, stored as
+convert_colormodel stores them: H in degrees, 0 to 360, for a float,
+where a hue that rounds to a full turn in the result's dtype is 360,
+or its code. A NaN hue, saturation or value of an HSV
+pixel stays NaN in that sample of a float HSV result, and makes every
+sample of a float RGB result NaN.
+
 precision is default when it is not set. With default, an engine may
-read the map through a faster approximation, within the error it
-documents. With high, the result is the DNG bilinear lookup.""",
+compute at a lower precision than float32, for an image of any dtype,
+a float32 one's included, and read the map in a narrower format, so
+the result may differ from the DNG bilinear lookup; how far is
+documented with each engine. With high, the result is the DNG
+bilinear lookup.""",
 )
 
 rgb_apply_hue_sat_val_map = CatalogOp(
     meta=OpMeta(
-        op=Op.rgb_apply_hue_sat_val_map, requires_2d=False, is_cfa=False, is_rgb=True
+        op=Op.rgb_apply_hue_sat_val_map, requires_2d=False, is_cfa=False, is_3chan=True
     ),
     in_channels=(3,),
     n_inputs=1,
@@ -2627,6 +2685,32 @@ rgb_apply_hue_sat_val_map = CatalogOp(
   },
   {
     "count": 1,
+    "key": "src_model",
+    "optional": true,
+    "type": "string",
+    "values": {
+      "HSV": 4,
+      "RGB": 0
+    }
+  },
+  {
+    "count": 1,
+    "key": "dst_model",
+    "optional": true,
+    "type": "string",
+    "values": {
+      "HSV": 4,
+      "RGB": 0
+    }
+  },
+  {
+    "count": 1,
+    "key": "dtype",
+    "optional": true,
+    "type": "string"
+  },
+  {
+    "count": 1,
     "key": "precision",
     "optional": true,
     "type": "string",
@@ -2643,7 +2727,7 @@ rgb_apply_hue_sat_val_map = CatalogOp(
   }
 ]""")
     ),
-    dtype="dtype:float32",
+    dtype="attr:dtype|same",
     channels="n:3",
     geometry=None,
     doc="""\
@@ -2653,13 +2737,14 @@ is not invariant to scaling the input RGB. map_data is the raw DNG table,
 value-major: [val][hue][sat][3] of (hue_shift_deg, sat_scale, val_scale)
 — note value is the outermost axis in the data even though it is the
 third entry of the DNG dims tag. A NaN sample is read as in
-rgb_apply_hue_sat_map. precision is too, with the DNG trilinear
-lookup for high.""",
+rgb_apply_hue_sat_map, and dtype, src_model, dst_model and precision
+are as there, with the DNG trilinear lookup for high and for an HSV
+side.""",
 )
 
 rgb_apply_gain_table_map = CatalogOp(
     meta=OpMeta(
-        op=Op.rgb_apply_gain_table_map, requires_2d=True, is_cfa=False, is_rgb=True
+        op=Op.rgb_apply_gain_table_map, requires_2d=True, is_cfa=False, is_3chan=True
     ),
     in_channels=(3, None),
     n_inputs=2,
@@ -2745,7 +2830,7 @@ has x's dtype.""",
 )
 
 warp_rectilinear = CatalogOp(
-    meta=OpMeta(op=Op.warp_rectilinear, requires_2d=True, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.warp_rectilinear, requires_2d=True, is_cfa=False, is_3chan=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -2813,7 +2898,7 @@ clamped.""",
 )
 
 apply_gain_map = CatalogOp(
-    meta=OpMeta(op=Op.apply_gain_map, requires_2d=True, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.apply_gain_map, requires_2d=True, is_cfa=False, is_3chan=False),
     in_channels=(None, None),
     n_inputs=2,
     variable_input=False,
@@ -2931,7 +3016,7 @@ is.""",
 )
 
 map_polynomial = CatalogOp(
-    meta=OpMeta(op=Op.map_polynomial, requires_2d=True, is_cfa=False, is_rgb=False),
+    meta=OpMeta(op=Op.map_polynomial, requires_2d=True, is_cfa=False, is_3chan=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -3010,7 +3095,7 @@ array.""",
 
 cfa_fix_bad_pixels_constant = CatalogOp(
     meta=OpMeta(
-        op=Op.cfa_fix_bad_pixels_constant, requires_2d=True, is_cfa=True, is_rgb=False
+        op=Op.cfa_fix_bad_pixels_constant, requires_2d=True, is_cfa=True, is_3chan=False
     ),
     in_channels=(1,),
     n_inputs=1,

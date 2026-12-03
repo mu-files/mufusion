@@ -252,6 +252,13 @@ def _color_model_name(value: Any, key: str) -> str:
     return value
 
 
+# The models whose channels are not all scaled as convert_type scales them:
+# YUV and YCrCb center their chroma on each dtype's own delta, and HSV and
+# HLS have a hue unit of their own in each dtype. A change of dtype within
+# one of them is a convert_colormodel node.
+_ENCODED_MODELS = ("YUV", "YCrCb", "HSV", "HLS")
+
+
 @with_catalog_definition(catalog.convert_colormodel)
 def convert_colormodel(
     src: ArrayLike,
@@ -279,15 +286,27 @@ def convert_colormodel(
     ``precision`` is ``"default"`` or ``"high"``. With ``"default"``, on
     the core engine, a matrix model's ``uint8`` result is within one
     code of the exact value rounded, a ``uint16`` result within 13
-    codes, and a ``float16`` result within 0.002; HSV and HLS of a
-    ``uint8`` image run in float16 on a CPU with float16 arithmetic,
-    within one code of the float32 result. A ``float32`` image, or a
-    ``dtype`` other than ``src``'s, computes in float32 either way.
+    codes, and a ``float16`` result within 0.002. HSV and HLS run at the
+    image's own depth there:
+
+    - a ``uint8`` image, on a CPU with float16 arithmetic, in float16,
+      within one code of the float32 result;
+    - a ``uint16`` image, where the CPU has NEON, in integers: the hue in
+      65536ths of a turn, the divides of the conversion to HSV or HLS in
+      float32, and the conversion back to RGB in 15-bit fixed point;
+    - a ``float16`` image, on a CPU with float16 arithmetic, in float16,
+      of 11 significant bits, with the hue of the conversion back to RGB
+      in 65536ths of a turn.
+
+    A ``float32`` image, or a ``dtype`` other than ``src``'s, computes
+    in float32 either way.
 
     ``uint8``, ``uint16``, ``float16``, and ``float32`` run. A bool
-    raises ``NotImplementedError``. The same name on both sides returns
-    ``src.convert_type(dtype)``, which is ``src``, with no node, when
-    the dtype is the same.
+    raises ``NotImplementedError``. The same name on both sides with the
+    same dtype returns ``src``, with no node. For RGB and GRAY the same
+    name on both sides is ``src.convert_type(dtype)``; for YUV, YCrCb, HSV
+    and HLS it is not, since ``convert_type`` would scale a chroma
+    centered on 128 or a hue in half degrees as any other channel.
     """
     src_name = _color_model_name(src_model, "src_model")
     dst_name = _color_model_name(dst_model, "dst_model")
@@ -298,7 +317,9 @@ def convert_colormodel(
             "convert_colormodel of a bool array is not supported; "
             "the dtypes are uint8, uint16, float16, and float32"
         )
-    if src_name == dst_name:
+    if src_name == dst_name and (
+        out_dtype == array.dtype or src_name not in _ENCODED_MODELS
+    ):
         return array.convert_type(out_dtype)
     # The engine reads axis 0 of a 3-axis array as frames, so a
     # channels-first image converted to gray is moved to channels last
@@ -320,3 +341,62 @@ def convert_colormodel(
         dst_model=dst_name,
         **attrs,
     )
+
+
+@with_catalog_definition(catalog.rgb_apply_hue_sat_map)
+def rgb_apply_hue_sat_map(x: ArrayLike, /, **attrs: Any) -> "Array":
+    """Apply a DNG HueSatMap of one value plane to ``x``.
+
+    The keyword arguments are the attrs of the catalog op defined below.
+    ``uint8``, ``uint16``, ``float16`` and ``float32`` images run, and
+    ``dtype`` sets the result's.
+
+    ``precision`` is ``"default"`` or ``"high"``. On the core engine,
+    ``"high"``, and a ``float32`` image at either, runs in float32 on a
+    table of float32 values. ``"default"`` trades precision for speed on
+    16-bit images:
+
+    - a ``uint16`` image, where the CPU has NEON, runs in integers: the
+      table is held as 16-bit fixed-point offsets with up to 14 fraction
+      bits, the hue in 65536ths of a turn, and S, V and the result in
+      15-bit fixed point;
+    - a ``float16`` image, on a CPU with float16 arithmetic, runs S, V,
+      the table's blend and the result in float16, of 11 significant
+      bits, on float16 table offsets, with the hue in 65536ths of a turn.
+
+    A ``uint8`` image runs as ``uint16``, or as ``float32`` with an HSV
+    side. How far a 16-bit result is from ``"high"``'s depends on the
+    table: a table steep in hue turns a small difference in the hue into
+    a larger one in the result.
+    """
+    return emit(catalog.rgb_apply_hue_sat_map, x, **attrs)
+
+
+@with_catalog_definition(catalog.rgb_apply_hue_sat_val_map)
+def rgb_apply_hue_sat_val_map(x: ArrayLike, /, **attrs: Any) -> "Array":
+    """Apply a DNG HueSatMap or LookTable of two or more value planes to
+    ``x``.
+
+    The keyword arguments are the attrs of the catalog op defined below.
+    ``uint8``, ``uint16``, ``float16`` and ``float32`` images run, and
+    ``dtype`` sets the result's.
+
+    ``precision`` is ``"default"`` or ``"high"``. On the core engine,
+    ``"high"``, and a ``float32`` image at either, runs in float32 on a
+    table of float32 values. ``"default"`` trades precision for speed on
+    16-bit images:
+
+    - a ``uint16`` image, where the CPU has NEON, runs in integers: the
+      table is held as 16-bit fixed-point offsets with up to 14 fraction
+      bits, the hue in 65536ths of a turn, and S, V and the result in
+      15-bit fixed point;
+    - a ``float16`` image, on a CPU with float16 arithmetic, runs S, V,
+      the table's blend and the result in float16, of 11 significant
+      bits, on float16 table offsets, with the hue in 65536ths of a turn.
+
+    A ``uint8`` image runs as ``uint16``, or as ``float32`` with an HSV
+    side. How far a 16-bit result is from ``"high"``'s depends on the
+    table: a table steep in hue turns a small difference in the hue into
+    a larger one in the result.
+    """
+    return emit(catalog.rgb_apply_hue_sat_val_map, x, **attrs)

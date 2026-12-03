@@ -75,8 +75,10 @@
 #   is_cfa: the input is a color filter array mosaic: one channel, where each
 #     pixel holds one color sample in a repeating pattern such as Bayer RGGB.
 #     Requires inputs[0].channels: 1 and requires_2d: true.
-#   is_rgb: the input is three-channel RGB. Requires inputs[0].channels: 3.
-#   is_cfa and is_rgb are never both true; with neither, the op takes any
+#   is_3chan: the input has three channels: RGB, or another model of three
+#     channels, such as HSV, that the op reads in RGB's place. Requires
+#     inputs[0].channels: 3.
+#   is_cfa and is_3chan are never both true; with neither, the op takes any
 #   layout.
 #   needs_frame_index: the op must know which frame it is writing. An
 #     array is a stack of frames, each a packed (rows, columns, channels)
@@ -90,10 +92,11 @@
 #     different frame counts. An attr names channels or frames, never both:
 #     on an array whose channels are on axis 0, the caller sends the frame
 #     attr (dest_frames, src_frames, frame_reps, frame_before and
-#     frame_after, per_frame). Excludes is_cfa and is_rgb.
+#     frame_after, per_frame). Excludes is_cfa and is_3chan.
 # Naming rule, checked by both generators against the properties: an is_cfa
-# op's name starts with cfa_, an is_rgb op's name starts with rgb_, and no
-# other op uses either prefix.
+# op's name starts with cfa_, an is_3chan op's name starts with rgb_, and no
+# other op uses either prefix. rgb_ marks an op that needs three channels,
+# whichever model they hold.
 
 version: 1
 
@@ -127,6 +130,11 @@ enums:
     YCrCb: 3
     HSV: 4
     HLS: 5
+  # The models the HueSatMap ops read and write, with color_model's
+  # integers.
+  hue_sat_model:
+    RGB: 0
+    HSV: 4
   gain_clamp:
     none: 0
     max_one: 1
@@ -1706,8 +1714,10 @@ ops:
   # documented with each engine. With high, the result is the float32
   # one.
   #
-  # The same model on both sides is not a node: the caller returns the
-  # input converted to dtype.
+  # The same model on both sides converts the dtype as above: each
+  # channel's range, a YUV or YCrCb chroma from the input's delta to the
+  # result's, and an HSV or HLS hue from the input's unit to the
+  # result's, read modulo 360 as the inverse reads it.
   - name: convert_colormodel
     id: 64
     inputs:
@@ -1851,7 +1861,7 @@ ops:
   # NaN sample is taken as 0 there, for the order as for the table.
   - name: rgb_transform
     id: 70
-    is_rgb: true
+    is_3chan: true
     inputs:
       - channels: 3
     outputs:
@@ -1933,7 +1943,7 @@ ops:
   # WhiteLevel scaled, with the attrs and rules cfa_normalize_raw defines.
   - name: rgb_normalize_raw
     id: 73
-    is_rgb: true
+    is_3chan: true
     requires_2d: true
     inputs:
       - channels: 3
@@ -1975,17 +1985,45 @@ ops:
   # a NaN hue, saturation and value; it reads the table's first entry on
   # each axis, and its result is NaN in every sample.
   #
+  # The result has the input's dtype, or dtype when it is set, as
+  # convert_colormodel's does. RGB, and S and V, are in the dtype's range,
+  # 0 to 1 for a float, 0 to 255 for uint8 and 0 to 65535 for uint16, and
+  # a dtype other than the input's converts the range; an integer result
+  # is rounded to nearest, a half to even, and saturated.
+  #
+  # src_model and dst_model, RGB when not set, name the model the op reads
+  # and the one it writes, each RGB or HSV. An HSV image is
+  # convert_colormodel's HSV: H in degrees for a float, in half degrees
+  # for uint8 and in 65536ths of a turn for uint16, S and V in the dtype's
+  # range, and a dtype other than the input's converts each channel as
+  # convert_colormodel from HSV to HSV does. The op reads an HSV
+  # pixel as convert_colormodel's HSV to RGB does, a hue modulo a turn and
+  # S and V by the same formulas with no clamp, and applies the map to it
+  # with no conversion, so an HSV input gives what converting it to RGB
+  # with convert_colormodel and then applying the map gives, within
+  # float32 rounding; an HSV output is the map's H, S and V, stored as
+  # convert_colormodel stores them: H in degrees, 0 to 360, for a float,
+  # where a hue that rounds to a full turn in the result's dtype is 360,
+  # or its code. A NaN hue, saturation or value of an HSV
+  # pixel stays NaN in that sample of a float HSV result, and makes every
+  # sample of a float RGB result NaN.
+  #
   # precision is default when it is not set. With default, an engine may
-  # read the map through a faster approximation, within the error it
-  # documents. With high, the result is the DNG bilinear lookup.
+  # compute at a lower precision than float32, for an image of any dtype,
+  # a float32 one's included, and read the map in a narrower format, so
+  # the result may differ from the DNG bilinear lookup; how far is
+  # documented with each engine. With high, the result is the DNG
+  # bilinear lookup.
   - name: rgb_apply_hue_sat_map
     id: 74
-    is_rgb: true
+    is_3chan: true
     inputs:
       - channels: 3
     outputs:
       - channels: 3
-        dtype: float32
+        dtype:
+          from_attr: dtype
+          default: same
     attrs:
       - key: map_data
         type: f32_array
@@ -1996,6 +2034,20 @@ ops:
       - key: sat_divs
         type: i32
         count: 1
+      - key: src_model
+        type: string
+        count: 1
+        enum: hue_sat_model
+        optional: true
+      - key: dst_model
+        type: string
+        count: 1
+        enum: hue_sat_model
+        optional: true
+      - key: dtype
+        type: string
+        count: 1
+        optional: true
       - key: precision
         type: string
         count: 1
@@ -2012,16 +2064,19 @@ ops:
   # value-major: [val][hue][sat][3] of (hue_shift_deg, sat_scale, val_scale)
   # — note value is the outermost axis in the data even though it is the
   # third entry of the DNG dims tag. A NaN sample is read as in
-  # rgb_apply_hue_sat_map. precision is too, with the DNG trilinear
-  # lookup for high.
+  # rgb_apply_hue_sat_map, and dtype, src_model, dst_model and precision
+  # are as there, with the DNG trilinear lookup for high and for an HSV
+  # side.
   - name: rgb_apply_hue_sat_val_map
     id: 75
-    is_rgb: true
+    is_3chan: true
     inputs:
       - channels: 3
     outputs:
       - channels: 3
-        dtype: float32
+        dtype:
+          from_attr: dtype
+          default: same
     attrs:
       - key: map_data
         type: f32_array
@@ -2035,6 +2090,20 @@ ops:
       - key: val_divs
         type: i32
         count: 1
+      - key: src_model
+        type: string
+        count: 1
+        enum: hue_sat_model
+        optional: true
+      - key: dst_model
+        type: string
+        count: 1
+        enum: hue_sat_model
+        optional: true
+      - key: dtype
+        type: string
+        count: 1
+        optional: true
       - key: precision
         type: string
         count: 1
@@ -2065,7 +2134,7 @@ ops:
   # has x's dtype.
   - name: rgb_apply_gain_table_map
     id: 76
-    is_rgb: true
+    is_3chan: true
     requires_2d: true
     inputs:
       - channels: 3

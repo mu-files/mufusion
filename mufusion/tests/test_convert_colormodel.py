@@ -429,11 +429,48 @@ def test_the_same_model_returns_the_array() -> None:
     assert mu.convert_colormodel(rgb, "YUV", "YUV", dtype=np.uint8) is rgb
 
 
-def test_the_same_model_in_another_dtype_converts_the_range() -> None:
-    rgb = mu.Array(_image("uint8"))
-    got = mu.convert_colormodel(rgb, "YCrCb", "YCrCb", dtype=np.float32)
-    assert got._node.op is Op.convert_dtype
-    np.testing.assert_array_equal(got.realize(), rgb.convert_type(np.float32).realize())
+_DTYPE_PAIRS = [(a, b) for a in _DTYPES for b in _DTYPES if a != b]
+
+
+@pytest.mark.parametrize(("src_dtype", "out_dtype"), _DTYPE_PAIRS)
+@pytest.mark.parametrize("model", _MODELS)
+def test_the_same_model_in_another_dtype_is_its_encoding_in_that_dtype(
+    model: str, src_dtype: str, out_dtype: str
+) -> None:
+    # RGB and GRAY scale as convert_type does. YUV and YCrCb center their
+    # chroma on 128, 32768 or 0.5, and HSV and HLS keep a hue in half
+    # degrees, 65536ths of a turn or degrees, which convert_type would
+    # scale as any other channel.
+    x = _source(model, src_dtype)
+    got = mu.convert_colormodel(x, model, model, dtype=out_dtype, precision="high")
+    want_op = Op.convert_dtype if model in ("RGB", "GRAY") else Op.convert_colormodel
+    assert got._node.op is want_op
+    want = _converted(x, model, model, np.dtype(out_dtype))
+    _check(got, want, np.dtype(out_dtype), _FLOAT32_TOLERANCE[out_dtype], model)
+
+
+@pytest.mark.parametrize("model", _HUE_MODELS)
+def test_a_hue_to_another_dtype_is_read_modulo_a_turn(model: str) -> None:
+    # A hue is read modulo 360 degrees, as the conversion to RGB reads it,
+    # and one that rounds to a full turn saturates to the last code, as
+    # the conversion from RGB stores it.
+    degrees = np.array([-10.0, 0.0, 179.0, 359.0, 359.9, 370.0, 720.0], np.float32)
+    image = np.stack(
+        [degrees, np.full_like(degrees, 0.5), np.full_like(degrees, 0.25)], -1
+    )
+    image = image[None]
+    want_degrees = np.array([350.0, 0.0, 179.0, 359.0, 359.9, 10.0, 0.0])
+    for dtype, codes_per_degree, last in (
+        ("uint8", 0.5, 180),
+        ("uint16", 65536.0 / 360.0, 65535),
+    ):
+        got = mu.convert_colormodel(image, model, model, dtype=dtype).realize()
+        want = np.minimum(np.rint(want_degrees * codes_per_degree), last)
+        np.testing.assert_array_equal(got[0, :, 0], want)
+        back = mu.convert_colormodel(got, model, model, dtype=np.float32).realize()
+        np.testing.assert_allclose(
+            back[0, :, 0], (want / codes_per_degree) % 360.0, atol=1e-3
+        )
 
 
 def test_a_view_keeps_its_placement() -> None:

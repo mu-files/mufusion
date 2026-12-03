@@ -1,4 +1,4 @@
-"""The requires_2d / is_cfa / is_rgb op properties and the rgb_ / cfa_ naming rule."""
+"""The requires_2d / is_cfa / is_3chan op properties and the rgb_ / cfa_ naming rule."""
 
 from __future__ import annotations
 
@@ -33,12 +33,12 @@ def _catalog_op(name, channels, op_id=0, **props):
         (_catalog_op("cfa_thing", 1, requires_2d=True), "named cfa_"),
         (_catalog_op("thing", 1, is_cfa=True, requires_2d=True), "named cfa_"),
         (_catalog_op("rgb_thing", 3), "named rgb_"),
-        (_catalog_op("thing", 3, is_rgb=True), "named rgb_"),
+        (_catalog_op("thing", 3, is_3chan=True), "named rgb_"),
         (_catalog_op("cfa_thing", 1, is_cfa=True), "requires requires_2d"),
         (_catalog_op("cfa_thing", "any", is_cfa=True, requires_2d=True), "channels: 1"),
-        (_catalog_op("rgb_thing", 1, is_rgb=True), "channels: 3"),
+        (_catalog_op("rgb_thing", 1, is_3chan=True), "channels: 3"),
         (
-            _catalog_op("rgb_thing", 3, is_rgb=True, is_cfa=True, requires_2d=True),
+            _catalog_op("rgb_thing", 3, is_3chan=True, is_cfa=True, requires_2d=True),
             "both true",
         ),
     ],
@@ -52,7 +52,7 @@ def test_gen_ops_accepts_consistent_properties():
     validate_ops(
         [
             _catalog_op("cfa_thing", 1, 0, is_cfa=True, requires_2d=True),
-            _catalog_op("rgb_thing", 3, 1, is_rgb=True),
+            _catalog_op("rgb_thing", 3, 1, is_3chan=True),
             _catalog_op("warp_thing", "any", 2, requires_2d=True),
         ]
     )
@@ -98,7 +98,7 @@ def test_gen_ops_rejects_a_repeated_yaml_key(tmp_path):
 
 
 @pytest.mark.parametrize(
-    ("spec", "requires_2d", "is_cfa", "is_rgb"),
+    ("spec", "requires_2d", "is_cfa", "is_3chan"),
     [
         (ops.cfa_demosaic, True, True, False),
         (ops.cfa_normalize_raw, True, True, False),
@@ -110,9 +110,13 @@ def test_gen_ops_rejects_a_repeated_yaml_key(tmp_path):
     ],
     ids=lambda value: value.meta.name if isinstance(value, ops.CatalogOp) else None,
 )
-def test_catalog_op_meta_reports_properties(spec, requires_2d, is_cfa, is_rgb):
+def test_catalog_op_meta_reports_properties(spec, requires_2d, is_cfa, is_3chan):
     meta = spec.meta
-    assert (meta.requires_2d, meta.is_cfa, meta.is_rgb) == (requires_2d, is_cfa, is_rgb)
+    assert (meta.requires_2d, meta.is_cfa, meta.is_3chan) == (
+        requires_2d,
+        is_cfa,
+        is_3chan,
+    )
 
 
 def test_every_catalog_op_follows_the_naming_rule():
@@ -120,7 +124,7 @@ def test_every_catalog_op_follows_the_naming_rule():
         meta = op.meta
         name = meta.name
         assert meta.is_cfa == name.startswith("cfa_"), name
-        assert meta.is_rgb == name.startswith("rgb_"), name
+        assert meta.is_3chan == name.startswith("rgb_"), name
         assert not meta.is_cfa or meta.requires_2d, name
 
 
