@@ -39,7 +39,7 @@ OPS_OUT = ENGINES_DIR / "ops.py"
 
 # Defined in the header of catalog/ops.yaml. The engine's
 # tools/gen_op_catalog.py applies the same rules in validate_op_properties.
-OP_PROPERTIES = ("requires_2d", "is_cfa", "is_rgb")
+OP_PROPERTIES = ("requires_2d", "is_cfa", "is_3chan")
 
 
 def _parse_scalar(raw: str):
@@ -353,7 +353,7 @@ def gen_ops_py(doc: dict[str, Any], op_docs: dict[str, str]) -> str:
         "    op: Op",
         "    requires_2d: bool = False",
         "    is_cfa: bool = False",
-        "    is_rgb: bool = False",
+        "    is_3chan: bool = False",
         "",
         "    @property",
         "    def name(self) -> str:",
@@ -523,25 +523,25 @@ def _validate_op_properties(op: dict[str, Any]) -> None:
             raise ValueError(f"op {name!r}: {key} must be true or false")
     requires_2d = op.get("requires_2d", False)
     is_cfa = op.get("is_cfa", False)
-    is_rgb = op.get("is_rgb", False)
+    is_3chan = op.get("is_3chan", False)
     inputs = op["inputs"]
     in_channels = inputs[0].get("channels", "any") if inputs else "any"
-    if is_cfa and is_rgb:
-        raise ValueError(f"op {name!r}: is_cfa and is_rgb are both true")
+    if is_cfa and is_3chan:
+        raise ValueError(f"op {name!r}: is_cfa and is_3chan are both true")
     if is_cfa != name.startswith("cfa_"):
         raise ValueError(
             f"op {name!r}: an op is named cfa_... exactly when it sets is_cfa: true"
         )
-    if is_rgb != name.startswith("rgb_"):
+    if is_3chan != name.startswith("rgb_"):
         raise ValueError(
-            f"op {name!r}: an op is named rgb_... exactly when it sets is_rgb: true"
+            f"op {name!r}: an op is named rgb_... exactly when it sets is_3chan: true"
         )
     if is_cfa and not requires_2d:
         raise ValueError(f"op {name!r}: is_cfa requires requires_2d: true")
     if is_cfa and in_channels != 1:
         raise ValueError(f"op {name!r}: is_cfa requires inputs[0].channels: 1")
-    if is_rgb and in_channels != 3:
-        raise ValueError(f"op {name!r}: is_rgb requires inputs[0].channels: 3")
+    if is_3chan and in_channels != 3:
+        raise ValueError(f"op {name!r}: is_3chan requires inputs[0].channels: 3")
 
 
 def ruff_formatted(text: str) -> str:

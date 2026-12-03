@@ -760,7 +760,7 @@ def _check_input(
     channel_axis = x.meta.channel_axis
     if op_meta.requires_2d and x.meta.is_1d:
         raise ValueError(f"op {name!r} requires a 2D input, got shape {x.shape}")
-    if op_meta.is_rgb and channel_axis not in (None, x.meta.ndim - 1):
+    if op_meta.is_3chan and channel_axis not in (None, x.meta.ndim - 1):
         raise ValueError(
             f"op {name!r} needs the channels on the last axis, as (H, W, 3); got "
             f"shape {x.shape} with channel_axis {channel_axis}. Move them with "
@@ -924,7 +924,7 @@ def _checks_its_inputs(spec: CatalogOp) -> bool:
     with a fixed channel count. ``add`` has none of these.
     """
     meta = spec.meta
-    if meta.requires_2d or meta.is_rgb or meta.is_cfa:
+    if meta.requires_2d or meta.is_3chan or meta.is_cfa:
         return True
     return any(count is not None for count in spec.in_channels)
 

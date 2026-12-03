@@ -74,8 +74,10 @@
 #   is_cfa: the input is a color filter array mosaic: one channel, where each
 #     pixel holds one color sample in a repeating pattern such as Bayer RGGB.
 #     Requires inputs[0].channels: 1 and requires_2d: true.
-#   is_rgb: the input is three-channel RGB. Requires inputs[0].channels: 3.
-#   is_cfa and is_rgb are never both true; with neither, the op takes any
+#   is_3chan: the input has three channels: RGB, or another model of three
+#     channels, such as HSV, that the op reads in RGB's place. Requires
+#     inputs[0].channels: 3.
+#   is_cfa and is_3chan are never both true; with neither, the op takes any
 #   layout.
 #   needs_frame_index: the op must know which frame it is writing. An
 #     array is a stack of frames, each a packed (rows, columns, channels)
@@ -89,10 +91,11 @@
 #     different frame counts. An attr names channels or frames, never both:
 #     on an array whose channels are on axis 0, the caller sends the frame
 #     attr (dest_frames, src_frames, frame_reps, frame_before and
-#     frame_after, per_frame). Excludes is_cfa and is_rgb.
+#     frame_after, per_frame). Excludes is_cfa and is_3chan.
 # Naming rule, checked by both generators against the properties: an is_cfa
-# op's name starts with cfa_, an is_rgb op's name starts with rgb_, and no
-# other op uses either prefix.
+# op's name starts with cfa_, an is_3chan op's name starts with rgb_, and no
+# other op uses either prefix. rgb_ marks an op that needs three channels,
+# whichever model they hold.
 
 version: 1
 
@@ -1855,7 +1858,7 @@ ops:
   # NaN sample is taken as 0 there, for the order as for the table.
   - name: rgb_transform
     id: 70
-    is_rgb: true
+    is_3chan: true
     inputs:
       - channels: 3
     outputs:
@@ -1937,7 +1940,7 @@ ops:
   # WhiteLevel scaled, with the attrs and rules cfa_normalize_raw defines.
   - name: rgb_normalize_raw
     id: 73
-    is_rgb: true
+    is_3chan: true
     requires_2d: true
     inputs:
       - channels: 3
@@ -2010,7 +2013,7 @@ ops:
   # bilinear lookup.
   - name: rgb_apply_hue_sat_map
     id: 74
-    is_rgb: true
+    is_3chan: true
     inputs:
       - channels: 3
     outputs:
@@ -2063,7 +2066,7 @@ ops:
   # side.
   - name: rgb_apply_hue_sat_val_map
     id: 75
-    is_rgb: true
+    is_3chan: true
     inputs:
       - channels: 3
     outputs:
@@ -2128,7 +2131,7 @@ ops:
   # has x's dtype.
   - name: rgb_apply_gain_table_map
     id: 76
-    is_rgb: true
+    is_3chan: true
     requires_2d: true
     inputs:
       - channels: 3
