@@ -13,7 +13,8 @@
 # most 1, to clip_max) is clamped as minimum and maximum define it: a NaN
 # stays NaN, and which NaN, and which zero where the result and a bound
 # are both zero, is not specified. As for every op, a sample gets the same
-# result wherever it falls in the array. A float that becomes an integer
+# result wherever it falls in the array, except that a NaN result may be
+# a different NaN in each place. A float that becomes an integer
 # follows its op's own rule for NaN instead. A float that becomes a
 # position in a table is held inside the table, and a NaN position reads
 # the table's first entry, as a position of 0 does.
@@ -307,8 +308,9 @@ ops:
 
   # The smaller of each sample and value. The result has the input's
   # dtype, or dtype. A NaN on either side gives NaN. Which NaN, and which
-  # zero where both are zero, is not specified, but a sample gets the
-  # same result wherever it falls in the array.
+  # zero where both are zero, is not specified. A sample gets the same
+  # result wherever it falls in the array, except that a NaN result may
+  # be a different NaN in each place.
   - name: minimum_scalar
     id: 5
     needs_frame_index: true
@@ -334,8 +336,9 @@ ops:
 
   # The larger of each sample and value. The result has the input's
   # dtype, or dtype. A NaN on either side gives NaN. Which NaN, and which
-  # zero where both are zero, is not specified, but a sample gets the
-  # same result wherever it falls in the array.
+  # zero where both are zero, is not specified. A sample gets the same
+  # result wherever it falls in the array, except that a NaN result may
+  # be a different NaN in each place.
   - name: maximum_scalar
     id: 6
     needs_frame_index: true
@@ -481,8 +484,8 @@ ops:
   # The smaller of each pair, broadcast and promoted as add is. The
   # result has the promoted dtype, or dtype. A NaN on either side gives
   # NaN. Which NaN, and which zero where both are zero, is not
-  # specified, but a sample gets the same result wherever it falls in
-  # the array.
+  # specified. A sample gets the same result wherever it falls in the
+  # array, except that a NaN result may be a different NaN in each place.
   - name: minimum
     id: 12
     needs_frame_index: true
@@ -504,8 +507,8 @@ ops:
   # The larger of each pair, broadcast and promoted as add is. The
   # result has the promoted dtype, or dtype. A NaN on either side gives
   # NaN. Which NaN, and which zero where both are zero, is not
-  # specified, but a sample gets the same result wherever it falls in
-  # the array.
+  # specified. A sample gets the same result wherever it falls in the
+  # array, except that a NaN result may be a different NaN in each place.
   - name: maximum
     id: 13
     needs_frame_index: true

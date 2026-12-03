@@ -394,8 +394,9 @@ minimum_scalar = CatalogOp(
     doc="""\
 The smaller of each sample and value. The result has the input's
 dtype, or dtype. A NaN on either side gives NaN. Which NaN, and which
-zero where both are zero, is not specified, but a sample gets the
-same result wherever it falls in the array.""",
+zero where both are zero, is not specified. A sample gets the same
+result wherever it falls in the array, except that a NaN result may
+be a different NaN in each place.""",
 )
 
 maximum_scalar = CatalogOp(
@@ -430,8 +431,9 @@ maximum_scalar = CatalogOp(
     doc="""\
 The larger of each sample and value. The result has the input's
 dtype, or dtype. A NaN on either side gives NaN. Which NaN, and which
-zero where both are zero, is not specified, but a sample gets the
-same result wherever it falls in the array.""",
+zero where both are zero, is not specified. A sample gets the same
+result wherever it falls in the array, except that a NaN result may
+be a different NaN in each place.""",
 )
 
 add = CatalogOp(
@@ -590,8 +592,8 @@ minimum = CatalogOp(
 The smaller of each pair, broadcast and promoted as add is. The
 result has the promoted dtype, or dtype. A NaN on either side gives
 NaN. Which NaN, and which zero where both are zero, is not
-specified, but a sample gets the same result wherever it falls in
-the array.""",
+specified. A sample gets the same result wherever it falls in the
+array, except that a NaN result may be a different NaN in each place.""",
 )
 
 maximum = CatalogOp(
@@ -616,8 +618,8 @@ maximum = CatalogOp(
 The larger of each pair, broadcast and promoted as add is. The
 result has the promoted dtype, or dtype. A NaN on either side gives
 NaN. Which NaN, and which zero where both are zero, is not
-specified, but a sample gets the same result wherever it falls in
-the array.""",
+specified. A sample gets the same result wherever it falls in the
+array, except that a NaN result may be a different NaN in each place.""",
 )
 
 logical_and = CatalogOp(
