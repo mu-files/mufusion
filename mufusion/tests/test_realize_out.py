@@ -154,10 +154,11 @@ def test_a_rejected_cast_raises_before_the_engine_runs(monkeypatch):
 
 
 def test_an_unsupported_out_dtype_raises():
-    """A dtype an Array cannot hold is rejected before the graph runs."""
+    """A dtype an Array cannot hold is rejected before the graph runs.
+    NumPy writes float64, so it is a limit of mu."""
     src = np.arange(12, dtype=np.float32).reshape(3, 4)
     out = np.empty(src.shape, np.float64)
-    with pytest.raises(ValueError, match="float64"):
+    with pytest.raises(NotImplementedError, match="float64"):
         _scaled(Array(src)).realize(out=out)
 
 

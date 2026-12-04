@@ -244,7 +244,7 @@ def _requested_dtype(spec: CatalogOp, x1: Any, x2: Any, dtype: DTypeLike) -> np.
         result = np.dtype(np.float32)
     try:
         result = supported_dtype(result)
-    except ValueError:
+    except NotImplementedError:
         raise NotImplementedError(
             f"{name} with dtype={result.name} is not supported; mufusion stores "
             "bool, uint8, uint16, float16 and float32"

@@ -164,8 +164,8 @@ def out_dtype(
         val = None if attrs is None else attrs.get(key)
         try:
             return supported_dtype(val)
-        except ValueError as e:
-            raise ValueError(f"attr {key!r}: {e}") from e
+        except (TypeError, NotImplementedError) as e:
+            raise type(e)(f"attr {key!r}: {e}") from e
     if rule.startswith("dtype:"):
         return supported_dtype(rule[6:])
     raise ValueError(f"op {spec.meta.name!r}: unknown dtype rule {rule!r}")

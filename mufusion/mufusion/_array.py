@@ -4,10 +4,12 @@
 
 from __future__ import annotations
 
+import operator
 from math import prod
-from typing import Any, Optional, Sequence, Tuple
+from typing import Any, NoReturn, Optional, Sequence, Tuple
 
 import numpy as np
+from numpy.lib.stride_tricks import as_strided
 from numpy.typing import DTypeLike
 
 from ._engines import ops as catalog
@@ -29,6 +31,77 @@ type ArrayLike = Array | np.ndarray
 type ArithmeticOperand = (
     ArrayLike | float | np.integer | np.floating | np.bool_ | Sequence[Any]
 )
+
+
+class NotImplementedAttributeError(NotImplementedError, AttributeError):
+    """A public name that NumPy or ``np.ndarray`` has and mufusion does not.
+
+    It is a ``NotImplementedError``, as every limit of mufusion is, and an
+    ``AttributeError``, so ``hasattr`` is false for the name and
+    ``getattr(lib, name, default)`` gives the default.
+    """
+
+
+# The public names of NumPy and of ``np.ndarray``. Reaching one of them that
+# mufusion lacks raises ``NotImplementedAttributeError``.
+_NUMPY_NAMES = frozenset(name for name in dir(np) if not name.startswith("_"))
+_NDARRAY_NAMES = frozenset(name for name in dir(np.ndarray) if not name.startswith("_"))
+
+
+def _missing_name(name: str, *, module: bool) -> AttributeError:
+    """The error for a name that ``mufusion`` (``module``) or ``mu.Array``
+    lacks: ``NotImplementedAttributeError`` where NumPy or ``np.ndarray``
+    has the name, and Python's own ``AttributeError`` otherwise."""
+    if module:
+        numpy_names, owner, numpy_owner = _NUMPY_NAMES, "mufusion", "NumPy"
+        plain = f"module 'mufusion' has no attribute {name!r}"
+    else:
+        numpy_names, owner, numpy_owner = _NDARRAY_NAMES, "mu.Array", "np.ndarray"
+        plain = f"'Array' object has no attribute {name!r}"
+    if name in numpy_names:
+        error: AttributeError = NotImplementedAttributeError(
+            f"{owner} has no {name!r}, which {numpy_owner} has; it is not implemented"
+        )
+    else:
+        error = AttributeError(plain)
+    error.name = name
+    return error
+
+
+def _stand_in(operand: Any) -> Any:
+    """``operand`` as NumPy reads its dtype, holding one sample: an Array or
+    an array-like is a 0-d array of its dtype, and a scalar stays itself,
+    since NumPy reads a Python number's value (300 does not fit uint8)."""
+    if isinstance(operand, Array):
+        return np.zeros((), operand.dtype)
+    if isinstance(operand, (np.ndarray, list, tuple)):
+        return np.zeros((), np.asarray(operand).dtype)
+    return operand
+
+
+def _numpy_shape(array: "Array", other: Any) -> Tuple[int, ...]:
+    """The shape ``array`` and ``other`` broadcast to, or NumPy's
+    ``ValueError`` where they do not."""
+    other_shape = other.shape if isinstance(other, Array) else np.shape(other)
+    return np.broadcast_shapes(array.shape, other_shape)
+
+
+def _check_with_numpy(
+    operation: Any, array: "Array", other: Any, reverse: bool = False
+) -> None:
+    """Raise what NumPy raises for ``operation(array, other)``, or with the
+    operands swapped where ``reverse`` is true.
+
+    NumPy runs ``operation`` on stand-ins of one sample of each operand's
+    dtype, so it raises its own error for a pair of dtypes or a value it
+    rejects. Then their shapes are broadcast, for NumPy's ``ValueError``
+    where they do not broadcast: NumPy checks the dtypes before the
+    shapes, so a pair wrong in both raises the dtype's error.
+    """
+    pair = (np.zeros((), array.dtype), _stand_in(other))
+    with np.errstate(all="ignore"):
+        operation(*(pair[::-1] if reverse else pair))
+    _numpy_shape(array, other)
 
 
 def _with_meta(array: "Array", meta: ArrayMeta) -> "Array":
@@ -109,9 +182,18 @@ class Array:
 
     Do not mutate an array after wrapping it. Ingest seals the array and its
     ndarray ``.base`` root. ``realize()`` caches pixels on this handle.
+
+    An Array is never written. An in-place operator, such as ``x += y``,
+    gives a new array, ``x + y`` cast to ``x``'s dtype as NumPy casts it,
+    and binds the name ``x`` to it, so another name for the old array keeps
+    its values, where in NumPy it sees the change. Item assignment,
+    ``x[key] = value``, raises ``NotImplementedError``.
     """
 
     __slots__ = ("_meta", "_data", "_node")
+
+    # Unhashable, as an ndarray is: ``==`` compares samples, not handles.
+    __hash__ = None  # type: ignore[assignment]
 
     # Above ndarray's, so ``ndarray + Array`` calls ``Array.__radd__`` and
     # stays lazy instead of realizing this array.
@@ -251,8 +333,76 @@ class Array:
         return len(self._meta.shape)
 
     @property
+    def size(self) -> int:
+        """The number of samples, as ``ndarray.size``."""
+        return self._meta.size
+
+    @property
     def meta(self) -> ArrayMeta:
         return self._meta
+
+    def __getattr__(self, name: str) -> Any:
+        # Python calls this only when the ordinary lookup fails, so a name
+        # the class has costs nothing more.
+        raise _missing_name(name, module=False)
+
+    def __len__(self) -> int:
+        """The length of the first axis, as ``len`` of an ndarray."""
+        return self.shape[0]
+
+    def __bool__(self) -> bool:
+        """The truth of the one sample, as NumPy's; more samples, or none,
+        raise NumPy's ``ValueError``. One sample is realized."""
+        if self._meta.size != 1:
+            # A stand-in of this shape that holds one byte, so the error is
+            # NumPy's own.
+            return bool(np.broadcast_to(np.zeros((), bool), self.shape))
+        return bool(self.realize())
+
+    def _not_built(
+        self, operation: Any, other: Any, what: str, reverse: bool = False
+    ) -> NoReturn:
+        """Raise NumPy's error for ``operation(self, other)`` where NumPy
+        rejects it, and otherwise ``NotImplementedError``: mufusion has no
+        op for ``what`` yet."""
+        _check_with_numpy(operation, self, other, reverse)
+        raise NotImplementedError(
+            f"{what} of a mu.Array is not implemented yet; realize the arrays "
+            "and use NumPy"
+        )
+
+    def __eq__(self, other: Any) -> NoReturn:  # type: ignore[override]
+        self._not_built(operator.eq, other, "==")
+
+    def __ne__(self, other: Any) -> NoReturn:  # type: ignore[override]
+        self._not_built(operator.ne, other, "!=")
+
+    def __lt__(self, other: Any) -> NoReturn:
+        self._not_built(operator.lt, other, "<")
+
+    def __le__(self, other: Any) -> NoReturn:
+        self._not_built(operator.le, other, "<=")
+
+    def __gt__(self, other: Any) -> NoReturn:
+        self._not_built(operator.gt, other, ">")
+
+    def __ge__(self, other: Any) -> NoReturn:
+        self._not_built(operator.ge, other, ">=")
+
+    def __contains__(self, value: Any) -> NoReturn:
+        self._not_built(operator.eq, value, "in")
+
+    def __mod__(self, other: Any) -> NoReturn:
+        self._not_built(operator.mod, other, "%")
+
+    def __rmod__(self, other: Any) -> NoReturn:
+        self._not_built(operator.mod, other, "%", reverse=True)
+
+    def __divmod__(self, other: Any) -> NoReturn:
+        self._not_built(divmod, other, "divmod")
+
+    def __rdivmod__(self, other: Any) -> NoReturn:
+        self._not_built(divmod, other, "divmod", reverse=True)
 
     def _scalar_op(
         self,
@@ -318,7 +468,7 @@ class Array:
                     dtype = np.dtype(np.float32)
                 try:
                     dtype = supported_dtype(dtype)
-                except ValueError:
+                except NotImplementedError:
                     raise NotImplementedError(
                         f"{array_op.meta.name} of a {self.dtype.name} array and a "
                         f"{const.dtype.name} constant is {dtype.name} in NumPy, which "
@@ -350,6 +500,15 @@ class Array:
 
     def __neg__(self) -> "Array":
         return negative(self)
+
+    def __pos__(self) -> "Array":
+        """This array: it is never written, so it serves as NumPy's copy.
+        A bool array raises NumPy's ``TypeError``, as ``np.positive`` does."""
+        np.positive(np.zeros((), self.dtype))
+        return self
+
+    def __abs__(self) -> "Array":
+        return absolute(self)
 
     def __add__(self, other: ArithmeticOperand) -> "Array":
         return self._scalar_op(catalog.add_scalar, catalog.add, other)
@@ -431,6 +590,87 @@ class Array:
 
     def __rrshift__(self, other: ArrayLike | int) -> "Array":
         return right_shift(other, self)
+
+    def _in_place(self, ufunc: np.ufunc, operation: Any, other: Any) -> "Array":
+        """``operation(self, other)`` cast to this array's dtype: the result
+        of NumPy's ``ufunc(self, other, out=self)``, as a new array.
+
+        Where NumPy refuses, the error is NumPy's own, from ``ufunc`` on
+        one-sample stand-ins: a result that does not cast to this dtype
+        under the same-kind rule, and then ``other`` broadcasting this array
+        to a larger shape. An integer result saturates, as ``astype`` does.
+        """
+        with np.errstate(all="ignore"):
+            ufunc(
+                np.zeros((), self.dtype),
+                _stand_in(other),
+                out=np.zeros((), self.dtype),
+            )
+        shape = _numpy_shape(self, other)
+        if shape != self.shape:
+            raise ValueError(
+                f"non-broadcastable output operand with shape {self.shape} doesn't "
+                f"match the broadcast shape {shape}"
+            )
+        return operation(self, other).astype(self.dtype)
+
+    def __iadd__(self, other: ArithmeticOperand) -> "Array":
+        return self._in_place(np.add, operator.add, other)
+
+    def __isub__(self, other: ArithmeticOperand) -> "Array":
+        return self._in_place(np.subtract, operator.sub, other)
+
+    def __imul__(self, other: ArithmeticOperand) -> "Array":
+        return self._in_place(np.multiply, operator.mul, other)
+
+    def __itruediv__(self, other: ArithmeticOperand) -> "Array":
+        return self._in_place(np.true_divide, operator.truediv, other)
+
+    def __ifloordiv__(self, other: ArithmeticOperand) -> "Array":
+        return self._in_place(np.floor_divide, operator.floordiv, other)
+
+    def __imod__(self, other: ArithmeticOperand) -> "Array":
+        return self._in_place(np.remainder, operator.mod, other)
+
+    def __ipow__(self, other: Any) -> "Array":
+        return self._in_place(np.power, operator.pow, other)
+
+    def __iand__(self, other: ArrayLike | int) -> "Array":
+        return self._in_place(np.bitwise_and, operator.and_, other)
+
+    def __ior__(self, other: ArrayLike | int) -> "Array":
+        return self._in_place(np.bitwise_or, operator.or_, other)
+
+    def __ixor__(self, other: ArrayLike | int) -> "Array":
+        return self._in_place(np.bitwise_xor, operator.xor, other)
+
+    def __ilshift__(self, other: ArrayLike | int) -> "Array":
+        return self._in_place(np.left_shift, operator.lshift, other)
+
+    def __irshift__(self, other: ArrayLike | int) -> "Array":
+        return self._in_place(np.right_shift, operator.rshift, other)
+
+    def __imatmul__(self, other: ArrayLike | Sequence[Any]) -> "Array":
+        """``self @ other`` cast to this array's dtype, as NumPy's
+        ``np.matmul(self, other, out=self)``. NumPy's error, from 1x1
+        stand-ins, where the result does not cast to this dtype under the
+        same-kind rule, and its ``ValueError`` where the result has
+        another shape."""
+        other_dtype = (
+            other.dtype if isinstance(other, Array) else np.asarray(other).dtype
+        )
+        np.matmul(
+            np.zeros((1, 1), self.dtype),
+            np.zeros((1, 1), other_dtype),
+            out=np.zeros((1, 1), self.dtype),
+        )
+        result = matmul(self, other)
+        if result.shape != self.shape:
+            raise ValueError(
+                f"matmul: the output operand has shape {self.shape}, and the "
+                f"result has shape {result.shape}"
+            )
+        return result.astype(self.dtype)
 
     def view(
         self,
@@ -598,6 +838,29 @@ class Array:
             key = (None,)
         return self.crop(key)
 
+    def __setitem__(self, key: Any, value: Any) -> NoReturn:
+        """Raises ``NotImplementedError``: an Array is a handle to an array
+        it never writes. A key or a value NumPy rejects raises NumPy's
+        error."""
+        # NumPy assigns into a stand-in of this shape that holds one
+        # sample, so its errors are its own and in its own order: the value
+        # is checked before the key. It costs a store per selected sample.
+        # An Array value is a stand-in too, so it is not realized.
+        target = as_strided(
+            np.zeros(1, self.dtype),
+            shape=self.shape,
+            strides=(0,) * self.ndim,
+            writeable=True,
+        )
+        if isinstance(value, Array):
+            value = np.broadcast_to(np.zeros((), value.dtype), value.shape)
+        target[key] = value
+        raise NotImplementedError(
+            "item assignment is not supported: a mu.Array is a handle to an array "
+            "it never writes; build the result with an op, such as mu.composite, "
+            "or realize the array and assign into the ndarray"
+        )
+
     def transpose(self, *axes: Any) -> "Array":
         """Permute the axes, as ``ndarray.transpose``: ``a.transpose(1, 0, 2)``
         or ``a.transpose((1, 0, 2))``.
@@ -640,7 +903,15 @@ class Array:
         return self.transpose()
 
     def astype(self, dtype: DTypeLike) -> "Array":
-        """Numeric cast. ``255`` uint8 becomes ``255.0`` float32.
+        """Numeric cast, as ``ndarray.astype``. ``255`` uint8 becomes
+        ``255.0`` float32.
+
+        A float becomes an integer truncated toward zero, as in NumPy. A
+        value outside the integer dtype's range saturates to it, and NaN
+        becomes 0, where NumPy wraps or gives a value that depends on the
+        CPU: uint16 ``300`` becomes uint8 ``255``, where NumPy gives
+        ``44``. A dtype mufusion does not store, such as int64 or
+        float64, raises ``NotImplementedError``.
 
         ``0`` and float ``-0`` become false, and every other value,
         including NaN and inf, becomes true. A bool becomes ``0`` or ``1``
@@ -760,6 +1031,7 @@ from ._ops.geometry import (  # noqa: E402
 )
 from ._ops.join import composite  # noqa: E402
 from ._ops.math import (  # noqa: E402
+    absolute,
     bitwise_and,
     bitwise_not,
     bitwise_or,

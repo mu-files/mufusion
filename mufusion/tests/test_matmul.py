@@ -302,3 +302,35 @@ def test_matrix_times_an_image_is_not_implemented() -> None:
 def test_two_1d_arrays_are_not_implemented() -> None:
     with pytest.raises(NotImplementedError, match="np.dot"):
         mu.Array(np.ones(3, np.float32)) @ [1.0, 2.0, 3.0]
+
+
+def _matmul_in_place(lib, image, matrix):
+    """``image @= matrix``."""
+    image @= matrix
+    return image
+
+
+@pytest.mark.parametrize("matrix_dtype", ["uint8", "float16", "float32"])
+@pytest.mark.parametrize("image_dtype", ["uint8", "uint16", "float16", "float32"])
+@pytest.mark.parametrize("shape", [(3, 3), (3, 4)])
+def test_matmul_in_place_matches_numpy(
+    image_dtype: str, matrix_dtype: str, shape: tuple[int, int]
+) -> None:
+    """The image's dtype and shape: NumPy's UFuncTypeError where the result
+    does not cast to the image's dtype under the same-kind rule, its
+    ValueError where the result has another shape, and otherwise mu's
+    ``image @ matrix`` cast to the image's dtype."""
+    image = _image(image_dtype, shape[0])
+    matrix = _matrix(*shape)
+    if matrix_dtype == "uint8":
+        matrix = np.eye(*shape, dtype=np.uint8)
+    matrix = matrix.astype(matrix_dtype)
+    try:
+        want = _matmul_in_place(np, image.copy(), matrix)
+    except Exception as error:
+        with pytest.raises(type(error)):
+            _matmul_in_place(mu, mu.Array(image), matrix)
+        return
+    got = _matmul_in_place(mu, mu.Array(image), matrix)
+    _check_close(got, (mu.Array(image) @ matrix).astype(image.dtype).realize())
+    assert got.dtype == want.dtype

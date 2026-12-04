@@ -2,10 +2,13 @@
 them, and between an integer or bool array and a constant that makes the
 result wider: one node, NumPy's result dtype, and NumPy's values with
 integer results saturated. The logical ops between two arrays of
-different dtypes: one node and NumPy's values."""
+different dtypes: one node and NumPy's values. Every operator
+``np.ndarray`` defines, binary, in-place and unary, with every kind of
+operand: NumPy's result, NumPy's exception, or NotImplementedError."""
 
 from __future__ import annotations
 
+import builtins
 import operator
 
 import numpy as np
@@ -180,31 +183,77 @@ def test_a_logical_op_on_two_dtypes_is_one_node_on_the_arrays_given(name):
     assert got._node.inputs == (first, second)
 
 
-_OPERATORS = {
-    "add": operator.add,
-    "subtract": operator.sub,
-    "multiply": operator.mul,
-    "divide": operator.truediv,
-    "floor_divide": operator.floordiv,
+def _ndarray_operators():
+    """The binary operators ``np.ndarray`` defines, by their names in the
+    ``operator`` module: each that has a reflected form (``__radd__``),
+    and the six comparisons."""
+    names = dir(np.ndarray)
+    reflected = [
+        name[3:-2]
+        for name in names
+        if name.startswith("__r") and name.endswith("__") and f"__{name[3:]}" in names
+    ]
+    comparisons = [
+        name
+        for name in ("eq", "ne", "lt", "le", "gt", "ge")
+        if getattr(np.ndarray, f"__{name}__") is not getattr(object, f"__{name}__")
+    ]
+    return tuple(sorted(reflected + comparisons))
+
+
+_OPERATORS = _ndarray_operators()
+# The in-place operators ndarray defines: ``__iadd__`` for add.
+_IN_PLACE = tuple(name for name in _OPERATORS if f"__i{name}__" in dir(np.ndarray))
+# Python's unary operators, each of which ndarray defines.
+_UNARY = ("neg", "pos", "invert", "abs")
+# The operators of integer arithmetic, whose integer results saturate
+# where NumPy's wrap, as minimum and maximum, which are functions.
+_ARITHMETIC = ("add", "sub", "mul", "truediv", "floordiv")
+# Operators this file does not run, with the reason.
+_NOT_RUN = {"matmul": "its operand is a matrix, whose shapes test_matmul.py covers"}
+# Operators mu.Array does not build yet. Each raises NotImplementedError
+# where NumPy gives a result, and NumPy's exception where NumPy raises.
+_NOT_BUILT = {
+    **dict.fromkeys(("eq", "ne", "lt", "le", "gt", "ge"), "no comparison op yet"),
+    **dict.fromkeys(("mod", "divmod"), "no remainder op yet"),
 }
+
+
+def _operator(name):
+    """The function of the operator ``name``: ``operator.add`` for add,
+    ``operator.and_`` for and, and the builtin ``divmod``."""
+    for attribute in (name, f"{name}_"):
+        if hasattr(operator, attribute):
+            return getattr(operator, attribute)
+    return getattr(builtins, name)
+
+
+def test_the_operators_set_aside_are_ndarray_operators():
+    assert set(_NOT_RUN) | set(_NOT_BUILT) <= set(_OPERATORS)
+    assert {"add", "mod", "divmod", "lt", "pow", "lshift"} <= set(_OPERATORS)
 
 
 def _apply_scalar(lib, name, array, value, reverse):
     """``name`` of ``array`` and the constant ``value``, with ``value``
-    first when ``reverse``."""
+    first when ``reverse``: an operator, or the function minimum or
+    maximum."""
     first, second = (value, array) if reverse else (array, value)
     if name in ("minimum", "maximum"):
         return getattr(lib, name)(first, second)
-    return _OPERATORS[name](first, second)
+    return _operator(name)(first, second)
 
 
 def _expected_scalar(name, array, value, reverse):
-    """NumPy's result, with integer results saturated instead of wrapped
-    and float32 where NumPy writes float64."""
-    with np.errstate(over="ignore"):
-        dtype = _apply_scalar(np, name, array, value, reverse).dtype
-    if dtype == np.float64:
-        dtype = np.dtype(np.float32)
+    """NumPy's result, with float32 where NumPy writes float64, and the
+    results of integer arithmetic saturated instead of wrapped."""
+    with np.errstate(all="ignore"):
+        result = _apply_scalar(np, name, array, value, reverse)
+    if isinstance(result, tuple):
+        return result
+    dtype = np.dtype(np.float32) if result.dtype == np.float64 else result.dtype
+    if name not in (*_ARITHMETIC, "minimum", "maximum"):
+        with np.errstate(over="ignore"):
+            return result.astype(dtype)
     exact = _apply_scalar(np, name, array.astype(np.float64), value, reverse)
     if dtype.kind == "u":
         exact = np.clip(exact, 0, np.iinfo(dtype).max)
@@ -215,7 +264,7 @@ def _expected_scalar(name, array, value, reverse):
 @pytest.mark.parametrize("reverse", (False, True))
 @pytest.mark.parametrize("value", (2.5, [2.5, 3.25, 4.0]))
 @pytest.mark.parametrize("dtype", (np.uint8, np.uint16))
-@pytest.mark.parametrize("name", (*_OPERATORS, "minimum", "maximum"))
+@pytest.mark.parametrize("name", (*_ARITHMETIC, "minimum", "maximum"))
 def test_an_integer_array_with_a_float_constant_matches_numpy(
     name, dtype, value, reverse
 ):
@@ -253,7 +302,7 @@ _CHANNEL_VALUES = {np.uint8: (0, 3, 200, 255), np.uint16: (0, 3, 40000, 65535)}
 @pytest.mark.parametrize("operand_dtype", (np.uint8, np.uint16))
 @pytest.mark.parametrize("dtype", (np.uint8, np.uint16))
 @pytest.mark.parametrize("channels", (2, 3, 4))
-@pytest.mark.parametrize("name", ("add", "subtract", "multiply", "minimum", "maximum"))
+@pytest.mark.parametrize("name", ("add", "sub", "mul", "minimum", "maximum"))
 def test_an_integer_value_per_channel_matches_numpy(
     name, channels, dtype, operand_dtype, operand, reverse
 ):
@@ -295,6 +344,8 @@ _OPERANDS = {
     "float16 per channel": np.float16([2.5, 3.25, 4.0]),
     "uint16 ndarray": _values((5, 70, 3), np.uint16, 1),
     "float32 ndarray": _values((5, 70, 1), np.float32, 1),
+    # Broadcasts the array to more axes, which an in-place operator refuses.
+    "uint8 frames ndarray": _values((2, 5, 70, 3), np.uint8, 1),
     **{
         f"{np.dtype(dtype).name} mu.Array": _values((5, 70, 3), dtype, 1)
         for dtype in _DTYPES
@@ -305,11 +356,16 @@ _OPERANDS = {
 @pytest.mark.parametrize("reverse", (False, True))
 @pytest.mark.parametrize("operand", _OPERANDS)
 @pytest.mark.parametrize("dtype", _DTYPES)
-@pytest.mark.parametrize("name", (*_OPERATORS, "minimum", "maximum"))
+@pytest.mark.parametrize(
+    "name",
+    (*(name for name in _OPERATORS if name not in _NOT_RUN), "minimum", "maximum"),
+)
 def test_an_array_with_any_operand_matches_numpy(name, dtype, operand, reverse):
     """NumPy's dtype and values, with float32 for float64 and integer
     results saturated; NumPy's exception where NumPy raises; and
-    NotImplementedError where NumPy's dtype is one mu does not store."""
+    NotImplementedError where NumPy's dtype is one mu does not store, or
+    the operator is not built yet. An operator ndarray has and mu.Array
+    lacks fails here until it is in _NOT_RUN or _NOT_BUILT."""
     array = _values((5, 70, 3), dtype, 1)
     value = _OPERANDS[operand]
     mu_value = mu.Array(value) if operand.endswith("mu.Array") else value
@@ -319,14 +375,103 @@ def test_an_array_with_any_operand_matches_numpy(name, dtype, operand, reverse):
         with pytest.raises(type(error)):
             _apply_scalar(mu, name, mu.Array(array), mu_value, reverse)
         return
-    if want.dtype not in _MU_DTYPES:
+    if name in _NOT_BUILT or want.dtype not in _MU_DTYPES:
         with pytest.raises(NotImplementedError):
             _apply_scalar(mu, name, mu.Array(array), mu_value, reverse)
         return
     got = _apply_scalar(mu, name, mu.Array(array), mu_value, reverse)
     assert got.dtype == want.dtype
+    assert got.shape == want.shape
     rtol = {"f2": 1e-3, "f4": 1e-6}.get(want.dtype.str[1:], 0)
     np.testing.assert_allclose(got.realize(), want, rtol=rtol, atol=0)
+
+
+def _apply_in_place(lib, name, array, value):
+    """``array`` with the in-place operator of ``name`` and ``value``:
+    ``array += value`` for add. NumPy writes ``array``, so its caller
+    passes a copy."""
+    return getattr(operator, f"i{name}")(array, value)
+
+
+def _saturated(values, dtype):
+    """``values`` cast to ``dtype``, held in an integer dtype's range."""
+    if dtype.kind == "u":
+        values = np.clip(values.astype(np.float64), 0, np.iinfo(dtype).max)
+    with np.errstate(over="ignore"):
+        return values.astype(dtype)
+
+
+@pytest.mark.parametrize("operand", _OPERANDS)
+@pytest.mark.parametrize("dtype", _DTYPES)
+@pytest.mark.parametrize(
+    "name", tuple(name for name in _IN_PLACE if name not in _NOT_RUN)
+)
+def test_an_in_place_operator_with_any_operand_matches_numpy(name, dtype, operand):
+    """``array op= value`` keeps the array's dtype and shape, as in NumPy,
+    with mu's result of ``array op value`` cast to it, saturated where
+    NumPy wraps; NumPy's exception where NumPy refuses, as for a float
+    result in an integer array or a value that broadcasts the array to more
+    axes; and NotImplementedError where mu has no result for
+    ``array op value``."""
+    array = _values((5, 70, 3), dtype, 1)
+    value = _OPERANDS[operand]
+    mu_value = mu.Array(value) if operand.endswith("mu.Array") else value
+    try:
+        with np.errstate(all="ignore"):
+            numpy_result = _apply_in_place(np, name, array.copy(), value)
+    except Exception as error:
+        with pytest.raises(type(error)):
+            _apply_in_place(mu, name, mu.Array(array), mu_value)
+        return
+    forward = (
+        None if name in _NOT_BUILT else _expected_scalar(name, array, value, False)
+    )
+    if forward is None or forward.dtype not in _MU_DTYPES:
+        with pytest.raises(NotImplementedError):
+            _apply_in_place(mu, name, mu.Array(array), mu_value)
+        return
+    got = _apply_in_place(mu, name, mu.Array(array), mu_value)
+    assert got.dtype == numpy_result.dtype == array.dtype
+    assert got.shape == numpy_result.shape
+    want = _saturated(forward, array.dtype)
+    rtol = {"f2": 1e-3, "f4": 1e-6}.get(want.dtype.str[1:], 0)
+    np.testing.assert_allclose(got.realize(), want, rtol=rtol, atol=0)
+
+
+def test_an_in_place_operator_binds_the_name_to_a_new_array():
+    """The old array keeps its values, where NumPy writes them."""
+    array = mu.Array(_values((5, 70, 3), np.uint8, 1))
+    before = array
+    array += 1
+    assert array is not before
+    np.testing.assert_array_equal(before.realize(), _values((5, 70, 3), np.uint8, 1))
+
+
+def _apply_unary(lib, name, array):
+    """The unary operator ``name`` of ``array``: ``-array`` for neg."""
+    return getattr(operator, name)(array)
+
+
+@pytest.mark.parametrize("dtype", _DTYPES)
+@pytest.mark.parametrize("name", _UNARY)
+def test_a_unary_operator_matches_numpy(name, dtype):
+    """NumPy's dtype and values, with ``-`` of an unsigned array saturated
+    to 0 where NumPy wraps, and NumPy's exception where NumPy raises, as
+    for ``-`` and ``+`` of a bool array and ``~`` of a float array."""
+    array = _values((5, 70, 3), dtype, 0)
+    if array.dtype.kind == "f":
+        array = array - array.dtype.type(100)
+    try:
+        want = _apply_unary(np, name, array)
+    except Exception as error:
+        with pytest.raises(type(error)):
+            _apply_unary(mu, name, mu.Array(array))
+        return
+    if name == "neg" and want.dtype.kind == "u":
+        want = np.zeros_like(want)
+    got = _apply_unary(mu, name, mu.Array(array))
+    assert got.dtype == want.dtype
+    np.testing.assert_array_equal(got.realize(), want)
 
 
 def _apply_function(lib, name, array, value, reverse):

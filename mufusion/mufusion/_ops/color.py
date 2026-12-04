@@ -206,7 +206,7 @@ def _matmul_result_dtype(
         return np.dtype(np.float32)
     try:
         return supported_dtype(dtype)
-    except ValueError:
+    except NotImplementedError:
         raise NotImplementedError(
             f"matmul of a {array_dtype.name} array and a {matrix_dtype.name} matrix is "
             f"{dtype.name} in NumPy, which mufusion does not store; give the matrix "

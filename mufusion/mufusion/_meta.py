@@ -26,38 +26,32 @@ def supported_dtype(value: DTypeLike) -> np.dtype:
     """``value`` (a dtype, scalar type, or string such as ``"f4"``) as a
     native-byte-order ``np.dtype`` that an array can hold.
 
-    An unsupported dtype raises ``ValueError`` with a message that says how
-    to convert the input. No input is converted automatically.
+    A dtype that NumPy has and an array cannot hold raises
+    ``NotImplementedError`` with a message that says how to convert the
+    input. No input is converted automatically. A value that is not a
+    dtype raises NumPy's ``TypeError``, and ``None`` is float64, as NumPy
+    reads them.
     """
     # Identity, not ==: ``==`` converts a string or a type to a dtype
     # first, which is the slow path below.
     for supported_type in SUPPORTED_DTYPES:
         if value is supported_type:
             return supported_type
-    dtype = None
-    if value is not None:
-        try:
-            dtype = np.dtype(value)
-        except TypeError:
-            pass
-    if dtype is None:
-        raise ValueError(
-            f"{value!r} is not a dtype. Supported dtypes: {_SUPPORTED_DTYPE_NAMES}."
-        )
+    dtype = np.dtype(value)
     for supported_type in SUPPORTED_DTYPES:
         if dtype == supported_type:
             return supported_type
     if dtype.kind == "f" and dtype.itemsize == 8:
-        raise ValueError(
+        raise NotImplementedError(
             "float64 is not supported; mufusion computes in float32. "
             "Convert with arr.astype(np.float32)."
         )
     if not dtype.isnative and dtype.newbyteorder("=") in SUPPORTED_DTYPES:
-        raise ValueError(
+        raise NotImplementedError(
             f"big-endian {dtype.str} is not supported. Convert to native byte order "
             'with arr.astype(arr.dtype.newbyteorder("=")).'
         )
-    raise ValueError(
+    raise NotImplementedError(
         f"dtype {dtype} is not supported. Supported dtypes: {_SUPPORTED_DTYPE_NAMES}."
     )
 

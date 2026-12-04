@@ -145,6 +145,16 @@ from mufusion._ops.math import (
 )
 from mufusion._timing import PerfTimer
 
+
+def __getattr__(name: str):
+    # Python calls this only for a name the module does not have. A public
+    # NumPy name raises an error that is both NotImplementedError and
+    # AttributeError, so hasattr stays false for it.
+    from mufusion._array import _missing_name
+
+    raise _missing_name(name, module=True)
+
+
 # The repr and the pickles of a public class name mufusion, not the private
 # module it is defined in, so they stay valid when that module moves.
 Array.__module__ = "mufusion"

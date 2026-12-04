@@ -31,17 +31,32 @@ def _numpy_arange(*args):
     return np.arange(*args).astype(np.float32)
 
 
-def test_arange_stop_only():
-    got = mu.arange(5).realize()
-    np.testing.assert_array_equal(got, _numpy_arange(5))
-    assert got.shape == (5,)
+def _arange_float32(lib, *args):
+    """``lib.arange(*args)`` as float32."""
+    return lib.arange(*args, dtype=np.float32)
 
 
-def test_arange_start_stop_and_negative_step():
-    np.testing.assert_array_equal(mu.arange(2, 8).realize(), _numpy_arange(2, 8))
-    np.testing.assert_array_equal(
-        mu.arange(5, 0, -1).realize(), _numpy_arange(5, 0, -1)
-    )
+@pytest.mark.parametrize("args", ((5,), (2, 8), (5, 0, -1), (np.uint8(5),)))
+def test_arange_of_integers_as_float32_is_numpy_s(args):
+    got = _arange_float32(mu, *args).realize()
+    want = _arange_float32(np, *args)
+    assert got.dtype == want.dtype
+    np.testing.assert_array_equal(got, want)
+
+
+@pytest.mark.parametrize("args", ((5,), (2, 8), (5, 0, -1), (np.uint8(5),)))
+def test_arange_of_integers_with_no_dtype_is_not_implemented(args):
+    """NumPy's result is int64, which mu does not store."""
+    assert np.arange(*args).dtype == np.int64
+    with pytest.raises(NotImplementedError, match="dtype=np.float32"):
+        mu.arange(*args)
+
+
+def test_arange_with_a_float_argument_is_float32():
+    """NumPy's result is float64, which mu gives as float32."""
+    assert np.arange(0, 5, 0.5).dtype == np.float64
+    assert mu.arange(0, 5, 0.5).dtype == np.float32
+    assert mu.arange(np.float16(5)).dtype == np.float32
 
 
 def test_arange_float_step():
@@ -82,7 +97,22 @@ def test_arange_rejects_zero_step_and_a_list_and_complex():
     with pytest.raises(TypeError):
         mu.arange([0, 1, 2])
     with pytest.raises(TypeError):
+        mu.arange(1j, dtype=np.float32)
+
+
+def test_arange_of_a_complex_number_with_no_dtype_is_not_implemented():
+    """NumPy's result is complex, which mu does not store."""
+    assert np.arange(1j).dtype.kind == "c"
+    with pytest.raises(NotImplementedError):
         mu.arange(1j)
+
+
+@pytest.mark.parametrize("args", ((True,), (True, 5), (0, 5, True)))
+def test_arange_takes_a_bool_as_numpy_does(args):
+    got = _arange_float32(mu, *args).realize()
+    np.testing.assert_array_equal(got, _arange_float32(np, *args))
+    with pytest.raises(NotImplementedError):
+        mu.arange(*args)
 
 
 def test_linspace_scalar_endpoint():
@@ -170,8 +200,8 @@ def test_linspace_rejects_axis_rank_and_a_negative_count():
 @pytest.mark.parametrize(
     "call",
     [
-        lambda lib: lib.arange(5, 0),
-        lambda lib: lib.arange(0, 5, -1),
+        lambda lib: lib.arange(5, 0, dtype=np.float32),
+        lambda lib: lib.arange(0, 5, -1, dtype=np.float32),
         lambda lib: lib.linspace(0, 1, 0),
         lambda lib: lib.linspace([0, 1], [1, 2], 0),
         lambda lib: lib.linspace(0, 1, 0, endpoint=False),
