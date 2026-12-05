@@ -12,7 +12,7 @@ from typing import Any, Tuple
 import numpy as np
 from numpy.typing import DTypeLike
 
-from .._array import Array, ArrayLike, _empty_array
+from .._array import Array, ArrayLike, _empty_array, _values_only
 from .._engines import ops as catalog
 from .._engines.build import emit
 from .._meta import ArrayMeta, _as_shape, _meta_from_shape, supported_dtype
@@ -62,11 +62,13 @@ def _emit_fill(meta: ArrayMeta, fill_value: Any) -> "Array":
 
 def zeros(shape: Any, dtype: DTypeLike = np.float32) -> "Array":
     """Lazy array filled with 0. Same arguments as ``numpy.zeros`` for image rank."""
+    _values_only(shape, "mu.zeros's shape")
     return _emit_fill(_meta_from_shape(_as_shape(shape), supported_dtype(dtype)), 0)
 
 
 def ones(shape: Any, dtype: DTypeLike = np.float32) -> "Array":
     """Lazy array filled with 1. Same arguments as ``numpy.ones`` for image rank."""
+    _values_only(shape, "mu.ones's shape")
     return _emit_fill(_meta_from_shape(_as_shape(shape), supported_dtype(dtype)), 1)
 
 
@@ -79,6 +81,8 @@ def full(shape: Any, fill_value: Any, dtype: DTypeLike | None = None) -> "Array"
     ``NotImplementedError``; ``full(shape, 5, dtype=np.float32)`` is NumPy's
     result.
     """
+    _values_only(shape, "mu.full's shape")
+    _values_only(fill_value, "mu.full's fill_value")
     et = supported_dtype(dtype) if dtype is not None else _dtype_from_fill(fill_value)
     return _emit_fill(_meta_from_shape(_as_shape(shape), et), fill_value)
 
@@ -129,6 +133,8 @@ def arange(
     float64 by a few float32 rounding steps. ``uint8`` and ``uint16``
     saturate where NumPy wraps. A step of 0 raises.
     """
+    for name, value in (("start", start), ("stop", stop), ("step", step)):
+        _values_only(value, f"mu.arange's {name}")
 
     def require_number(value: Any, name: str) -> float:
         """A real Python or NumPy number, or a bool, as NumPy takes them.
@@ -224,6 +230,8 @@ def linspace(
     computed in float32, so they can differ from NumPy by a few float32
     rounding steps.
     """
+    for name, value in (("start", start), ("stop", stop), ("num", num)):
+        _values_only(value, f"mu.linspace's {name}")
     if isinstance(num, bool) or isinstance(axis, bool):
         raise TypeError("linspace num and axis must be ints")
     try:
@@ -264,6 +272,7 @@ def full_like(
     array: "Array", fill_value: Any, dtype: DTypeLike | None = None
 ) -> "Array":
     """Lazy constant with ``array``'s shape. ``dtype`` defaults to the reference."""
+    _values_only(fill_value, "mu.full_like's fill_value")
     et = array.dtype if dtype is None else supported_dtype(dtype)
     return full(array.shape, fill_value, dtype=et)
 

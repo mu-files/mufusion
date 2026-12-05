@@ -68,6 +68,46 @@ def _missing_name(name: str, *, module: bool) -> AttributeError:
     return error
 
 
+def _holds_array(value: Any) -> bool:
+    """Whether ``value`` is an Array, or a list or tuple that holds one."""
+    if isinstance(value, Array):
+        return True
+    return isinstance(value, (list, tuple)) and any(_holds_array(v) for v in value)
+
+
+def _array_values_error(name: str) -> NotImplementedError:
+    """The error for an Array as ``name``, a parameter that takes values."""
+    return NotImplementedError(
+        f"{name} takes values, such as a number, a list or an ndarray, not a "
+        "mu.Array; convert the array with np.asarray"
+    )
+
+
+def _values_only(value: Any, name: str) -> None:
+    """Raise ``NotImplementedError`` naming ``name`` where ``value``, a
+    parameter mu reads as values when it builds a node, such as a table, a
+    count or a constant operand, is an Array or a list or tuple that holds
+    one. Such a parameter takes numbers, lists and ndarrays. The caller
+    converts an Array with ``np.asarray``, so that whatever computing that
+    takes happens in the caller's code, where it can be seen."""
+    if isinstance(value, Array):
+        raise _array_values_error(name)
+    if _holds_array(value):
+        raise NotImplementedError(
+            f"{name} is a list that holds a mu.Array; combine arrays with mu.stack, "
+            "or convert each with np.asarray"
+        )
+
+
+def _constant_operands(name: str, *operands: Any) -> None:
+    """Raise ``NotImplementedError`` where an operand of the op ``name``
+    that is not an Array is a list or tuple that holds one, as
+    ``_values_only`` says. An Array operand is an input of the op."""
+    for operand in operands:
+        if not isinstance(operand, Array):
+            _values_only(operand, f"the operand of {name}")
+
+
 def _stand_in(operand: Any) -> Any:
     """``operand`` as NumPy reads its dtype, holding one sample: an Array or
     an array-like is a 0-d array of its dtype, and a scalar stays itself,
@@ -263,6 +303,7 @@ class Array:
         if data is not None:
             if _node is not None:
                 raise ValueError("source Array cannot also have an op node")
+            _values_only(data, "an array argument")
             arr = np.asarray(data)
             meta = meta_from_array(arr, channel_axis)
             if meta.size == 0:
@@ -365,6 +406,7 @@ class Array:
         """Raise NumPy's error for ``operation(self, other)`` where NumPy
         rejects it, and otherwise ``NotImplementedError``: mufusion has no
         op for ``what`` yet."""
+        _constant_operands(what, other)
         _check_with_numpy(operation, self, other, reverse)
         raise NotImplementedError(
             f"{what} of a mu.Array is not implemented yet; realize the arrays "
@@ -390,9 +432,10 @@ class Array:
         return _compare(catalog.greater_equal, operator.ge, self, other)
 
     def __contains__(self, value: Any) -> bool:
-        """Whether any sample equals ``value``, as NumPy's ``in``: ``self ==
-        value`` is realized."""
-        return bool(np.any((self == value).realize()))
+        """Whether any sample equals ``value``, as NumPy's ``in``. The array
+        is realized, and keeps its pixels as it does for ``np.asarray``, so a
+        realize after ``in`` computes nothing; NumPy compares the samples."""
+        return value in self.realize()
 
     def __mod__(self, other: Any) -> NoReturn:
         self._not_built(operator.mod, other, "%")
@@ -427,6 +470,7 @@ class Array:
         as NumPy casts it. The op reads the array as it is; it is not cast
         first. Integer results saturate instead of wrapping.
         """
+        _constant_operands(array_op.meta.name, other)
         requested = None
         if dtype is not None:
             first, second = (other, self) if reverse else (self, other)
@@ -602,6 +646,7 @@ class Array:
         under the same-kind rule, and then ``other`` broadcasting this array
         to a larger shape. An integer result saturates, as ``astype`` does.
         """
+        _constant_operands(ufunc.__name__, other)
         with np.errstate(all="ignore"):
             ufunc(
                 np.zeros((), self.dtype),
@@ -658,6 +703,7 @@ class Array:
         stand-ins, where the result does not cast to this dtype under the
         same-kind rule, and its ``ValueError`` where the result has
         another shape."""
+        _constant_operands("matmul", other)
         other_dtype = (
             other.dtype if isinstance(other, Array) else np.asarray(other).dtype
         )
@@ -708,6 +754,12 @@ class Array:
             return self._view_window(window, mode=mode)
         if any(v is not None for v in (left, top, width, height)):
             raise TypeError("cannot mix a slice region with left, top, width, height")
+        stand_ins = _index_key_stand_ins(region)
+        if stand_ins is not None:
+            # NumPy raises its own error for a key it rejects by its shapes
+            # and dtypes, which the stand-ins have.
+            self._indexed_shape(stand_ins)
+            raise _array_values_error("an index")
         if self._meta.size == 0:
             return self._empty_view(region)
         try:
@@ -847,7 +899,8 @@ class Array:
         # NumPy assigns into a stand-in of this shape that holds one
         # sample, so its errors are its own and in its own order: the value
         # is checked before the key. It costs a store per selected sample.
-        # An Array value is a stand-in too, so it is not realized.
+        # An Array value is a stand-in too, and so is an Array in the key,
+        # so neither is realized.
         target = as_strided(
             np.zeros(1, self.dtype),
             shape=self.shape,
@@ -856,7 +909,10 @@ class Array:
         )
         if isinstance(value, Array):
             value = np.broadcast_to(np.zeros((), value.dtype), value.shape)
-        target[key] = value
+        if not isinstance(value, Array):
+            _values_only(value, "an assigned value")
+        stand_ins = _index_key_stand_ins(key)
+        target[key if stand_ins is None else stand_ins] = value
         raise NotImplementedError(
             "item assignment is not supported: a mu.Array is a handle to an array "
             "it never writes; build the result with an op, such as mu.composite, "
@@ -1007,6 +1063,7 @@ from ._engines.graph import realize as _realize_graph  # noqa: E402
 from ._indexing import (  # noqa: E402
     _EmptySelection,
     _expand_index_key,
+    _index_key_stand_ins,
     _take_spatial_indices,
     _Window,
     _window_from_rect,

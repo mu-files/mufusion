@@ -833,7 +833,11 @@ def _coerce_attr(spec: Dict[str, Any], value: Any) -> Any:
 def _validate_attrs(
     name: str, specs: Tuple[Dict[str, Any], ...], attrs: Dict[str, Any]
 ) -> Dict[str, Any]:
-    """Validate/coerce attrs against the op's attr specs; reject unknown keys."""
+    """Validate/coerce attrs against the op's attr specs; reject unknown keys.
+    An attr is a value of the op, so an Array, which the caller converts
+    with ``np.asarray``, raises."""
+    from .._array import _values_only
+
     by_key = {s["key"]: s for s in specs}
     unknown = set(attrs) - set(by_key)
     if unknown:
@@ -846,6 +850,7 @@ def _validate_attrs(
     for k, v in attrs.items():
         if v is None and by_key[k].get("optional"):
             continue
+        _values_only(v, f"{name}'s attr {k!r}")
         out[k] = _coerce_attr(by_key[k], v)
     return out
 

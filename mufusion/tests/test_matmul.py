@@ -226,11 +226,18 @@ def test_a_list_matrix_and_mi_matmul_match_the_operator() -> None:
     _check_close(mu.matmul(image, matrix), want)
 
 
-def test_a_concrete_mi_array_can_be_the_matrix() -> None:
+@pytest.mark.parametrize("computed", [False, True], ids=["from an ndarray", "computed"])
+def test_an_mi_array_matrix_is_not_implemented(computed) -> None:
+    """The matrix takes values, so an mu.Array holding one raises, naming
+    np.asarray, whether it was computed or made from an ndarray."""
     image = _image("float32", 3)
-    matrix = _matrix(3, 3)
-    _check_close(mu.Array(image) @ mu.Array(matrix), image @ matrix)
-    _check_close(image @ mu.Array(matrix), image @ matrix)
+    matrix = mu.Array(_matrix(3, 3))
+    if computed:
+        matrix = matrix * 2.0
+    with pytest.raises(NotImplementedError, match="matmul's matrix.*np.asarray"):
+        mu.Array(image) @ matrix
+    with pytest.raises(NotImplementedError, match="matmul's matrix.*np.asarray"):
+        image @ matrix
 
 
 def test_a_lazy_image_is_transformed() -> None:
@@ -285,12 +292,6 @@ def test_channels_not_on_the_last_axis_is_not_implemented() -> None:
     image = mu.Array(chw, channel_axis=0)
     with pytest.raises(NotImplementedError, match="channel_axis"):
         image @ _matrix(image.shape[-1], 3)
-
-
-def test_a_lazy_matrix_is_not_implemented() -> None:
-    matrix = mu.Array(_matrix(3, 3)) * 2.0
-    with pytest.raises(NotImplementedError, match="realize"):
-        mu.Array(_image("float32", 3)) @ matrix
 
 
 def test_matrix_times_an_image_is_not_implemented() -> None:

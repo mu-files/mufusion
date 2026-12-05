@@ -13,6 +13,7 @@ from numpy.typing import DTypeLike
 from ._array import (
     Array,
     ArrayLike,
+    _constant_operands,
     _empty_array,
     _numpy_shape,
     _reshape_layout,
@@ -140,14 +141,14 @@ def _operand_array(value: Any, dtype: np.dtype) -> "Array":
 
 def _float_unary(spec: CatalogOp, x: ArrayLike) -> "Array":
     if not isinstance(x, Array):
-        x = Array(np.asarray(x))
+        x = Array(x)
     return emit(spec, x)
 
 
 def _copy_integral_unary(spec: CatalogOp, x: ArrayLike) -> "Array":
     """``spec`` of ``x``. A bool or integer array is returned unchanged."""
     if not isinstance(x, Array):
-        x = Array(np.asarray(x))
+        x = Array(x)
     if x.dtype.kind != "f":
         return x
     return emit(spec, x)
@@ -158,6 +159,7 @@ def _bitwise_unary(spec: CatalogOp, ufunc: Any, x: Any) -> "Array":
 
     A float raises ``TypeError``, NumPy's own. ``bitwise_count`` writes uint8.
     """
+    _constant_operands(spec.meta.name, x)
     dtype = _operand_dtype(x)
     ufunc(np.empty(0, dtype))
     if dtype not in (
@@ -178,6 +180,7 @@ def _logical_binary(spec: CatalogOp, x1: Any, x2: Any) -> "Array":
     An Array is read at its own dtype, where a nonzero test gives NumPy's
     answer. A constant is made bool by NumPy.
     """
+    _constant_operands(spec.meta.name, x1, x2)
     first, second = (
         x if isinstance(x, Array) else _logical_operand(np.logical_or(x, False))
         for x in (x1, x2)
@@ -319,6 +322,7 @@ def _compare(
     and 300, the result is a fill of it. A complex constant, and an array
     of strings or objects, raise ``NotImplementedError``.
     """
+    _constant_operands(spec.meta.name, other)
     name = spec.meta.name
     with np.errstate(all="ignore"):
         pair = (np.zeros((), array.dtype), _stand_in(other))
@@ -371,6 +375,7 @@ def _comparison(spec: CatalogOp, ufunc: np.ufunc, x1: Any, x2: Any) -> "Array":
     its arguments exchanged. Two constants that are not Arrays are
     ``NotImplementedError`` when NumPy's result is zero-dimensional, which
     mu.Array does not hold; otherwise the one of more axes is ingested."""
+    _constant_operands(spec.meta.name, x1, x2)
     if isinstance(x1, Array):
         return _compare(spec, ufunc, x1, x2)
     swapped = _SWAPPED_COMPARISONS[spec.meta.op]
@@ -384,8 +389,8 @@ def _comparison(spec: CatalogOp, ufunc: np.ufunc, x1: Any, x2: Any) -> "Array":
             f"mu.Array does not hold; call np.{spec.meta.name}"
         )
     if np.ndim(x1) >= np.ndim(x2):
-        return _compare(spec, ufunc, Array(np.asarray(x1)), x2)
-    return _compare(swapped, ufunc, Array(np.asarray(x2)), x1, reverse=True)
+        return _compare(spec, ufunc, Array(x1), x2)
+    return _compare(swapped, ufunc, Array(x2), x1, reverse=True)
 
 
 def _numpy_result_dtype(name: str, x1: Any, x2: Any, **kwargs: Any) -> np.dtype:
@@ -460,6 +465,7 @@ def _binary_function(
     attrs, such as ``power``'s ``fast``.
     """
     name = spec.meta.name
+    _constant_operands(name, x1, x2)
     requested = None
     if dtype is not None:
         result = requested = _requested_dtype(spec, x1, x2, dtype)

@@ -9,7 +9,7 @@ from typing import Any, Optional, Tuple
 
 import numpy as np
 
-from ._array import Array, _reshape_layout
+from ._array import Array, _reshape_layout, _values_only
 from ._meta import ArrayMeta
 from ._ops.geometry import _take_spatial
 
@@ -179,6 +179,30 @@ def _expand_index_key(
                 f"and integer or boolean arrays are valid indices, got {item!r}"
             )
     return tuple(axes), tuple(new_axes)
+
+
+def _index_key_stand_ins(key: Any) -> Optional[Any]:
+    """``key``, an index key, with each Array entry as a stand-in of its
+    shape and dtype that holds one sample, true for a mask and 0 for
+    indices, or ``None`` when it has no Array. NumPy checks the stand-ins
+    as it would the arrays, without their values. A list that holds an
+    Array raises ``NotImplementedError``, as NumPy would read its values."""
+    items = key if isinstance(key, tuple) else (key,)
+    if not any(isinstance(item, Array) for item in items):
+        for item in items:
+            _values_only(item, "an index")
+        return None
+    stand_ins = []
+    for item in items:
+        if isinstance(item, Array):
+            sample = (
+                np.ones((), bool) if item.dtype == bool else np.zeros((), item.dtype)
+            )
+            item = np.broadcast_to(sample, item.shape)
+        else:
+            _values_only(item, "an index")
+        stand_ins.append(item)
+    return tuple(stand_ins) if isinstance(key, tuple) else stand_ins[0]
 
 
 def _index_array(item: Any) -> np.ndarray:

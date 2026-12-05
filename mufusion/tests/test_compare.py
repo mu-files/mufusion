@@ -1,5 +1,5 @@
 """The comparisons, ``==``, ``!=``, ``<``, ``<=``, ``>`` and ``>=`` and
-``mu.equal`` to ``mu.greater_equal``, on the values where NumPy's rules
+``mu.equal`` to ``mu.greater_equal``, and ``in``, on the values where NumPy's rules
 are hardest to follow: NaNs, both zeros and infinities, a Python number,
 which is weak beside an array of any dtype (NEP 50), an integer array
 beside an int past its range or a float, and constants NumPy compares at
@@ -153,6 +153,41 @@ def test_a_comparison_with_a_constant_matches_numpy(
     assert got.dtype == want.dtype == np.bool_
     assert got.shape == want.shape
     np.testing.assert_array_equal(got.realize(), want)
+
+
+def _contained(lib, array, value):
+    return value in array
+
+
+@pytest.mark.parametrize(
+    "constant",
+    {**_CONSTANTS, "nan": np.nan, "-0.0": -0.0, "inf": np.inf}.items(),
+    ids=lambda item: item[0],
+)
+@pytest.mark.parametrize("dtype", _DTYPES)
+def test_in_matches_numpy(dtype, constant):
+    """``in`` gives NumPy's answer, or NumPy's exception, for every kind of
+    constant, a constant mu does not compare included, since NumPy compares
+    the realized samples."""
+    array = _samples(dtype)
+    _, value = constant
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        try:
+            want = _contained(np, array, value)
+        except Exception as error:
+            with pytest.raises(type(error)):
+                _contained(mu, mu.Array(array), value)
+            return
+        assert _contained(mu, mu.Array(array), value) == want
+
+
+@pytest.mark.parametrize("dtype", _DTYPES)
+def test_in_with_an_array_value_matches_numpy(dtype):
+    array = _samples(dtype)
+    for value in (array[:1], array[::-1], np.zeros(1, dtype)):
+        want = _contained(np, array, value)
+        assert _contained(mu, mu.Array(array), mu.Array(value)) == want
 
 
 @pytest.mark.parametrize("second_dtype", _DTYPES)

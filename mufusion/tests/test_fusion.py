@@ -53,9 +53,15 @@ def _columns_then_rows(lib, x):
     return lib.take(lib.take(x, [3, 0, 7, 7, 1], axis=1), [5, 0, 0, 2], axis=0)
 
 
+def _generated_indices(lib):
+    """Indices that are computed as an array."""
+    return lib.arange(4, dtype=np.uint16) * np.uint16(2)
+
+
 def _rows_at_generated_indices(lib, x):
-    """The rows of ``x`` at indices that are computed as an array."""
-    return lib.take(x, lib.arange(4, dtype=np.uint16) * np.uint16(2), axis=0)
+    """The rows of ``x`` at computed indices, which the caller converts to
+    an ndarray first."""
+    return lib.take(x, np.asarray(_generated_indices(lib)), axis=0)
 
 
 def _rows_at_float_indices(lib, x):
@@ -188,10 +194,17 @@ def test_a_stepped_slice_with_a_channel_pick_matches_numpy():
     np.testing.assert_array_equal(got, _sliced(np, x, key))
 
 
-def test_take_at_indices_computed_by_a_graph_matches_numpy():
+def test_take_at_indices_computed_by_a_graph_and_converted_matches_numpy():
     x = _image((9, 5, 3))
     got = _rows_at_generated_indices(mu, mu.Array(x))
     np.testing.assert_array_equal(got.realize(), _rows_at_generated_indices(np, x))
+
+
+def test_take_at_indices_computed_by_a_graph_is_not_implemented():
+    """``take`` reads its indices as it builds the graph, so it would have to
+    compute them there; the caller converts them instead."""
+    with pytest.raises(NotImplementedError, match="np.asarray"):
+        mu.take(mu.Array(_image((9, 5, 3))), _generated_indices(mu), axis=0)
 
 
 def test_take_at_a_float_index_array_raises_like_numpy():
