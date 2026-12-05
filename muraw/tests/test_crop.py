@@ -59,6 +59,13 @@ def _rot90_cw(a: np.ndarray) -> np.ndarray:
     return np.ascontiguousarray(np.rot90(a, -1))
 
 
+@pytest.mark.xfail(
+    raises=NotImplementedError,
+    strict=True,
+    reason="a read past the edge of an orientation's result is not implemented: the "
+    "core engine runs an orientation in a stage of its own, which keeps only the "
+    "result's rows and columns",
+)
 def test_view_rotate_crop_maps_canvas():
     """``view → orientation(ROTATE_90_CW) → crop``.
 

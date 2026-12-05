@@ -218,8 +218,8 @@ def test_engine_orientation_executes_all_tiff_codes(monkeypatch):
 
 def test_orientation_flips_match_the_orientation_op():
     """Codes 2–4 are a view, with the meta, pixels and canvas of the
-    orientation op: a view past the edge of the result reads the same
-    parent pixels."""
+    orientation op: a view past the edge of the result reads the parent
+    pixels the canvas maps there."""
     from mufusion._engines.graph import emit
 
     samples = np.arange(9 * 10 * 3, dtype=np.float32).reshape(9, 10, 3)
@@ -242,12 +242,39 @@ def test_orientation_flips_match_the_orientation_op():
                 got.realize(), ref.realize(), err_msg=f"{name} {code}"
             )
             if name == "window on a larger canvas":
-                past = dict(left=-1, top=-1, width=8, height=7)
                 np.testing.assert_array_equal(
-                    got.view(**past).realize(),
-                    ref.view(**past).realize(),
+                    got.view(**_PAST_THE_WINDOW).realize(),
+                    _tiff_orientation_numpy(samples[0:7, 1:9], code),
                     err_msg=f"{code}",
                 )
+
+
+# One pixel past each edge of the 5 by 6 window at row 1, column 2, of a
+# 9 by 10 image: rows 0 to 6 and columns 1 to 8 of the image.
+_PAST_THE_WINDOW = dict(left=-1, top=-1, width=8, height=7)
+
+
+@pytest.mark.xfail(
+    raises=NotImplementedError,
+    strict=True,
+    reason="a read past the edge of the orientation op's result is not implemented: "
+    "the core engine runs an orientation in a stage of its own, which keeps only "
+    "the result's rows and columns",
+)
+def test_a_view_past_the_orientation_op_reads_its_canvas():
+    """A view past the edge of the orientation op's result reads the parent
+    pixels its canvas maps there, as a view past the edge of a flip does."""
+    from mufusion._engines.graph import emit
+
+    samples = np.arange(9 * 10 * 3, dtype=np.float32).reshape(9, 10, 3)
+    windowed = Array(samples).view(left=2, top=1, width=6, height=5)
+    for code in (2, 3, 4):
+        oriented = emit(catalog.orientation, windowed, orientation=code)
+        np.testing.assert_array_equal(
+            oriented.view(**_PAST_THE_WINDOW).realize(),
+            _tiff_orientation_numpy(samples[0:7, 1:9], code),
+            err_msg=f"{code}",
+        )
 
 
 # TIFF 1–8 inverses: 6↔8, the rest are involutions.
