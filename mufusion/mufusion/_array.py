@@ -126,24 +126,6 @@ def _numpy_shape(array: "Array", other: Any) -> Tuple[int, ...]:
     return np.broadcast_shapes(array.shape, other_shape)
 
 
-def _check_with_numpy(
-    operation: Any, array: "Array", other: Any, reverse: bool = False
-) -> None:
-    """Raise what NumPy raises for ``operation(array, other)``, or with the
-    operands swapped where ``reverse`` is true.
-
-    NumPy runs ``operation`` on stand-ins of one sample of each operand's
-    dtype, so it raises its own error for a pair of dtypes or a value it
-    rejects. Then their shapes are broadcast, for NumPy's ``ValueError``
-    where they do not broadcast: NumPy checks the dtypes before the
-    shapes, so a pair wrong in both raises the dtype's error.
-    """
-    pair = (np.zeros((), array.dtype), _stand_in(other))
-    with np.errstate(all="ignore"):
-        operation(*(pair[::-1] if reverse else pair))
-    _numpy_shape(array, other)
-
-
 def _with_meta(array: "Array", meta: ArrayMeta) -> "Array":
     """The same buffer or node as ``array``, presented with ``meta``.
 
@@ -400,19 +382,6 @@ class Array:
             return bool(np.broadcast_to(np.zeros((), bool), self.shape))
         return bool(self.realize())
 
-    def _not_built(
-        self, operation: Any, other: Any, what: str, reverse: bool = False
-    ) -> NoReturn:
-        """Raise NumPy's error for ``operation(self, other)`` where NumPy
-        rejects it, and otherwise ``NotImplementedError``: mufusion has no
-        op for ``what`` yet."""
-        _constant_operands(what, other)
-        _check_with_numpy(operation, self, other, reverse)
-        raise NotImplementedError(
-            f"{what} of a mu.Array is not implemented yet; realize the arrays "
-            "and use NumPy"
-        )
-
     def __eq__(self, other: Any) -> "Array":  # type: ignore[override]
         return _compare(catalog.equal, operator.eq, self, other)
 
@@ -436,18 +405,6 @@ class Array:
         is realized, and keeps its pixels as it does for ``np.asarray``, so a
         realize after ``in`` computes nothing; NumPy compares the samples."""
         return value in self.realize()
-
-    def __mod__(self, other: Any) -> NoReturn:
-        self._not_built(operator.mod, other, "%")
-
-    def __rmod__(self, other: Any) -> NoReturn:
-        self._not_built(operator.mod, other, "%", reverse=True)
-
-    def __divmod__(self, other: Any) -> NoReturn:
-        self._not_built(divmod, other, "divmod")
-
-    def __rdivmod__(self, other: Any) -> NoReturn:
-        self._not_built(divmod, other, "divmod", reverse=True)
 
     def _scalar_op(
         self,
@@ -589,6 +546,18 @@ class Array:
         return self._scalar_op(
             catalog.floor_div_scalar, catalog.floor_divide, other, reverse=True
         )
+
+    def __mod__(self, other: ArithmeticOperand) -> "Array":
+        return remainder(self, other)
+
+    def __rmod__(self, other: ArithmeticOperand) -> "Array":
+        return remainder(other, self)
+
+    def __divmod__(self, other: ArithmeticOperand) -> Tuple["Array", "Array"]:
+        return self // other, self % other
+
+    def __rdivmod__(self, other: ArithmeticOperand) -> Tuple["Array", "Array"]:
+        return self.__rfloordiv__(other), self.__rmod__(other)
 
     def __matmul__(self, other: ArrayLike | Sequence[Any]) -> "Array":
         return matmul(self, other)
@@ -1099,5 +1068,6 @@ from ._ops.math import (  # noqa: E402
     left_shift,
     negative,
     power,
+    remainder,
     right_shift,
 )

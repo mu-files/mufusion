@@ -24,6 +24,8 @@ _NAMES = (
     "multiply",
     "divide",
     "floor_divide",
+    "remainder",
+    "fmod",
     "minimum",
     "maximum",
     "hypot",
@@ -211,9 +213,6 @@ _UNARY = ("neg", "pos", "invert", "abs")
 _ARITHMETIC = ("add", "sub", "mul", "truediv", "floordiv")
 # Operators this file does not run, with the reason.
 _NOT_RUN = {"matmul": "its operand is a matrix, whose shapes test_matmul.py covers"}
-# Operators mu.Array does not build yet. Each raises NotImplementedError
-# where NumPy gives a result, and NumPy's exception where NumPy raises.
-_NOT_BUILT = dict.fromkeys(("mod", "divmod"), "no remainder op yet")
 
 
 def _operator(name):
@@ -226,7 +225,7 @@ def _operator(name):
 
 
 def test_the_operators_set_aside_are_ndarray_operators():
-    assert set(_NOT_RUN) | set(_NOT_BUILT) <= set(_OPERATORS)
+    assert set(_NOT_RUN) <= set(_OPERATORS)
     assert {"add", "mod", "divmod", "lt", "pow", "lshift"} <= set(_OPERATORS)
 
 
@@ -242,11 +241,15 @@ def _apply_scalar(lib, name, array, value, reverse):
 
 def _expected_scalar(name, array, value, reverse):
     """NumPy's result, with float32 where NumPy writes float64, and the
-    results of integer arithmetic saturated instead of wrapped."""
+    results of integer arithmetic saturated instead of wrapped. divmod's
+    is the pair of floordiv's and mod's."""
+    if name == "divmod":
+        return tuple(
+            _expected_scalar(part, array, value, reverse)
+            for part in ("floordiv", "mod")
+        )
     with np.errstate(all="ignore"):
         result = _apply_scalar(np, name, array, value, reverse)
-    if isinstance(result, tuple):
-        return result
     dtype = np.dtype(np.float32) if result.dtype == np.float64 else result.dtype
     if name not in (*_ARITHMETIC, "minimum", "maximum"):
         with np.errstate(over="ignore"):
@@ -360,9 +363,9 @@ _OPERANDS = {
 def test_an_array_with_any_operand_matches_numpy(name, dtype, operand, reverse):
     """NumPy's dtype and values, with float32 for float64 and integer
     results saturated; NumPy's exception where NumPy raises; and
-    NotImplementedError where NumPy's dtype is one mu does not store, or
-    the operator is not built yet. An operator ndarray has and mu.Array
-    lacks fails here until it is in _NOT_RUN or _NOT_BUILT."""
+    NotImplementedError where NumPy's dtype is one mu does not store.
+    divmod's two results are checked each. An operator ndarray has and
+    mu.Array lacks fails here until it is in _NOT_RUN."""
     array = _values((5, 70, 3), dtype, 1)
     value = _OPERANDS[operand]
     mu_value = mu.Array(value) if operand.endswith("mu.Array") else value
@@ -372,15 +375,19 @@ def test_an_array_with_any_operand_matches_numpy(name, dtype, operand, reverse):
         with pytest.raises(type(error)):
             _apply_scalar(mu, name, mu.Array(array), mu_value, reverse)
         return
-    if name in _NOT_BUILT or want.dtype not in _MU_DTYPES:
+    wants = want if isinstance(want, tuple) else (want,)
+    if any(part.dtype not in _MU_DTYPES for part in wants):
         with pytest.raises(NotImplementedError):
             _apply_scalar(mu, name, mu.Array(array), mu_value, reverse)
         return
     got = _apply_scalar(mu, name, mu.Array(array), mu_value, reverse)
-    assert got.dtype == want.dtype
-    assert got.shape == want.shape
-    rtol = {"f2": 1e-3, "f4": 1e-6}.get(want.dtype.str[1:], 0)
-    np.testing.assert_allclose(got.realize(), want, rtol=rtol, atol=0)
+    gots = got if isinstance(got, tuple) else (got,)
+    assert len(gots) == len(wants)
+    for got_part, want_part in zip(gots, wants):
+        assert got_part.dtype == want_part.dtype
+        assert got_part.shape == want_part.shape
+        rtol = {"f2": 1e-3, "f4": 1e-6}.get(want_part.dtype.str[1:], 0)
+        np.testing.assert_allclose(got_part.realize(), want_part, rtol=rtol, atol=0)
 
 
 def _apply_in_place(lib, name, array, value):
@@ -420,10 +427,8 @@ def test_an_in_place_operator_with_any_operand_matches_numpy(name, dtype, operan
         with pytest.raises(type(error)):
             _apply_in_place(mu, name, mu.Array(array), mu_value)
         return
-    forward = (
-        None if name in _NOT_BUILT else _expected_scalar(name, array, value, False)
-    )
-    if forward is None or forward.dtype not in _MU_DTYPES:
+    forward = _expected_scalar(name, array, value, False)
+    if forward.dtype not in _MU_DTYPES:
         with pytest.raises(NotImplementedError):
             _apply_in_place(mu, name, mu.Array(array), mu_value)
         return
@@ -484,7 +489,9 @@ _BITWISE = ("bitwise_and", "bitwise_or", "bitwise_xor", "left_shift", "right_shi
 @pytest.mark.parametrize("reverse", (False, True))
 @pytest.mark.parametrize("operand", _OPERANDS)
 @pytest.mark.parametrize("dtype", _DTYPES)
-@pytest.mark.parametrize("name", ("hypot", "arctan2", "power", *_BITWISE))
+@pytest.mark.parametrize(
+    "name", ("hypot", "arctan2", "power", "remainder", "fmod", *_BITWISE)
+)
 def test_a_function_without_a_scalar_op_with_any_operand_matches_numpy(
     name, dtype, operand, reverse
 ):
@@ -514,7 +521,7 @@ def test_a_function_without_a_scalar_op_with_any_operand_matches_numpy(
     np.testing.assert_allclose(got.realize(), want, rtol=rtol, atol=0)
 
 
-@pytest.mark.parametrize("name", ("hypot", "arctan2", "power"))
+@pytest.mark.parametrize("name", ("hypot", "arctan2", "power", "remainder", "fmod"))
 def test_a_function_of_two_scalars_is_not_implemented(name):
     """NumPy gives a zero-dimensional array, which mu.Array does not hold."""
     with pytest.raises(NotImplementedError, match="two scalars"):

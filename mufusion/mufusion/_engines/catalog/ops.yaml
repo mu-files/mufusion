@@ -158,9 +158,11 @@ ops:
   # The rules of every op with a constant, add_scalar to maximum_scalar:
   # value holds one number for every sample, or one per channel. With
   # per_frame: true it holds one number per frame instead, used for every
-  # channel of that frame. Integer results are rounded to the nearest
-  # integer and saturate to the dtype's range, where NumPy wraps them;
-  # every engine saturates. The exception is that div_scalar
+  # channel of that frame. An op computed in float16 rounds each value to
+  # float16 first, as NumPy casts a constant to the array's dtype, so that
+  # x / 0.1 divides by 0.0999755859375. Integer results are rounded to the
+  # nearest integer and saturate to the dtype's range, where NumPy wraps
+  # them; every engine saturates. The exception is that div_scalar
   # writes float32 for an integer input. reverse: true, on the ops that
   # take it, puts value first: value - x, value / x, value // x.
   #
@@ -473,6 +475,62 @@ ops:
   # are NaN, and -0 keeps its sign.
   - name: floor_divide
     id: 11
+    needs_frame_index: true
+    inputs:
+      - channels: any
+      - channels: any
+    outputs:
+      - channels: same
+        dtype:
+          from_attr: dtype
+          default: promoted
+        geometry: broadcast
+    attrs:
+      - key: dtype
+        type: string
+        count: 1
+        optional: true
+
+  # x1 % x2, the remainder with the divisor's sign, as Python's % defines
+  # it (The Python Language Reference, "Binary arithmetic operations"),
+  # broadcast and promoted as divide is. The result has the promoted
+  # dtype, or dtype. It is fmod of the pair, and where that is nonzero and
+  # its sign is not the divisor's, fmod plus the divisor, added in float32
+  # and rounded to the result dtype. So floor_divide(x1, x2) * x2 +
+  # remainder(x1, x2) is x1 up to the rounding of that sum. An integer
+  # remainder by 0 is 0. A float remainder by 0, or of an infinite
+  # dividend, is NaN, and a NaN on either side gives NaN. A nonzero finite
+  # dividend over an infinite divisor is the dividend where their signs
+  # agree and the divisor where they do not, as -5 % inf is inf. A zero
+  # result has the divisor's sign.
+  - name: remainder
+    id: 87
+    needs_frame_index: true
+    inputs:
+      - channels: any
+      - channels: any
+    outputs:
+      - channels: same
+        dtype:
+          from_attr: dtype
+          default: promoted
+        geometry: broadcast
+    attrs:
+      - key: dtype
+        type: string
+        count: 1
+        optional: true
+
+  # The remainder of x1 / x2 with the dividend's sign, as C's fmod defines
+  # it (ISO/IEC 9899, 7.12.10.1): x1 - n * x2 exactly, where n is the
+  # quotient truncated toward zero. Broadcast and promoted as divide is;
+  # the result has the promoted dtype, or dtype, and holds the exact value.
+  # A zero result has the dividend's sign. An integer fmod by 0 is 0. A
+  # float fmod by 0, or of an infinite dividend, is NaN, and a NaN on
+  # either side gives NaN. A finite dividend over an infinite divisor is
+  # the dividend.
+  - name: fmod
+    id: 88
     needs_frame_index: true
     inputs:
       - channels: any

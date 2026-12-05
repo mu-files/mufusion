@@ -179,6 +179,8 @@ _OPS_WITH_OWN_PLACEMENT = {
     "multiply",
     "divide",
     "floor_divide",
+    "remainder",
+    "fmod",
     "minimum",
     "maximum",
     "hypot",

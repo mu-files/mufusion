@@ -255,6 +255,50 @@ def floor_divide(
     )
 
 
+@with_catalog_definition(catalog.remainder)
+def remainder(
+    x1: ArithmeticOperand, x2: ArithmeticOperand, *, dtype: DTypeLike | None = None
+) -> "Array":
+    """NumPy's ``remainder``: ``x1 % x2``. ``mod`` is this function.
+    ``dtype`` is NumPy's, with a constant cast to it as NumPy casts it.
+
+    Where NumPy gives float64, as for a Python ``float`` beside an
+    integer, the result is float32. A result NumPy gives in another dtype
+    than uint8, uint16, float16 or float32, such as int8 for two bools,
+    raises ``NotImplementedError``.
+    """
+    return _binary_function(catalog.remainder, x1, x2, dtype, _ARITHMETIC_DTYPES)
+
+
+mod = remainder
+
+
+@with_catalog_definition(catalog.fmod)
+def fmod(
+    x1: ArithmeticOperand, x2: ArithmeticOperand, *, dtype: DTypeLike | None = None
+) -> "Array":
+    """NumPy's ``fmod``. ``dtype`` is NumPy's, with a constant cast to it
+    as NumPy casts it.
+
+    Where NumPy gives float64, as for a Python ``float`` beside an
+    integer, the result is float32. A result NumPy gives in another dtype
+    than uint8, uint16, float16 or float32 raises ``NotImplementedError``.
+    """
+    return _binary_function(catalog.fmod, x1, x2, dtype, _ARITHMETIC_DTYPES)
+
+
+def divmod(
+    x1: ArithmeticOperand, x2: ArithmeticOperand, *, dtype: DTypeLike | None = None
+) -> tuple["Array", "Array"]:
+    """NumPy's ``divmod``: the pair ``(floor_divide(x1, x2), remainder(x1,
+    x2))``, each with its own rules. ``dtype`` is NumPy's, the dtype of
+    both."""
+    return (
+        floor_divide(x1, x2, dtype=dtype),
+        remainder(x1, x2, dtype=dtype),
+    )
+
+
 @with_catalog_definition(catalog.sqrt)
 def sqrt(x: ArrayLike) -> "Array":
     """NumPy's ``sqrt``."""
@@ -566,7 +610,7 @@ def power(
     ``uint8 * 2.0``.
     """
     return _binary_function(
-        catalog.power, base, exponent, dtype, _POWER_DTYPES, fast=bool(fast)
+        catalog.power, base, exponent, dtype, _ARITHMETIC_DTYPES, fast=bool(fast)
     )
 
 
@@ -575,4 +619,4 @@ pow = power
 _SHIFT_DTYPES = (np.dtype(np.uint8), np.dtype(np.uint16))
 _BITWISE_DTYPES = (np.dtype(np.bool_), *_SHIFT_DTYPES)
 _FLOAT_DTYPES = (np.dtype(np.float16), np.dtype(np.float32))
-_POWER_DTYPES = (*_SHIFT_DTYPES, *_FLOAT_DTYPES)
+_ARITHMETIC_DTYPES = (*_SHIFT_DTYPES, *_FLOAT_DTYPES)

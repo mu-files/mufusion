@@ -27,6 +27,8 @@ class Op(IntEnum):
     multiply = 9
     divide = 10
     floor_divide = 11
+    remainder = 87
+    fmod = 88
     minimum = 12
     maximum = 13
     logical_and = 14
@@ -191,9 +193,11 @@ x + value for each sample.
 The rules of every op with a constant, add_scalar to maximum_scalar:
 value holds one number for every sample, or one per channel. With
 per_frame: true it holds one number per frame instead, used for every
-channel of that frame. Integer results are rounded to the nearest
-integer and saturate to the dtype's range, where NumPy wraps them;
-every engine saturates. The exception is that div_scalar
+channel of that frame. An op computed in float16 rounds each value to
+float16 first, as NumPy casts a constant to the array's dtype, so that
+x / 0.1 divides by 0.0999755859375. Integer results are rounded to the
+nearest integer and saturate to the dtype's range, where NumPy wraps
+them; every engine saturates. The exception is that div_scalar
 writes float32 for an integer input. reverse: true, on the ops that
 take it, puts value first: value - x, value / x, value // x.
 
@@ -576,6 +580,68 @@ promoted as divide is. The result has the promoted dtype, or dtype.
 An integer division by zero writes 0. A float division by zero writes
 a signed infinity, 0/0 and an infinite dividend over a finite divisor
 are NaN, and -0 keeps its sign.""",
+)
+
+remainder = CatalogOp(
+    meta=OpMeta(op=Op.remainder, requires_2d=False, is_cfa=False, is_3chan=False),
+    in_channels=(None, None),
+    n_inputs=2,
+    variable_input=False,
+    attr_specs=tuple(
+        json.loads(r"""[
+  {
+    "count": 1,
+    "key": "dtype",
+    "optional": true,
+    "type": "string"
+  }
+]""")
+    ),
+    dtype="attr:dtype|promoted",
+    channels="same",
+    geometry="broadcast",
+    doc="""\
+x1 % x2, the remainder with the divisor's sign, as Python's % defines
+it (The Python Language Reference, "Binary arithmetic operations"),
+broadcast and promoted as divide is. The result has the promoted
+dtype, or dtype. It is fmod of the pair, and where that is nonzero and
+its sign is not the divisor's, fmod plus the divisor, added in float32
+and rounded to the result dtype. So floor_divide(x1, x2) * x2 +
+remainder(x1, x2) is x1 up to the rounding of that sum. An integer
+remainder by 0 is 0. A float remainder by 0, or of an infinite
+dividend, is NaN, and a NaN on either side gives NaN. A nonzero finite
+dividend over an infinite divisor is the dividend where their signs
+agree and the divisor where they do not, as -5 % inf is inf. A zero
+result has the divisor's sign.""",
+)
+
+fmod = CatalogOp(
+    meta=OpMeta(op=Op.fmod, requires_2d=False, is_cfa=False, is_3chan=False),
+    in_channels=(None, None),
+    n_inputs=2,
+    variable_input=False,
+    attr_specs=tuple(
+        json.loads(r"""[
+  {
+    "count": 1,
+    "key": "dtype",
+    "optional": true,
+    "type": "string"
+  }
+]""")
+    ),
+    dtype="attr:dtype|promoted",
+    channels="same",
+    geometry="broadcast",
+    doc="""\
+The remainder of x1 / x2 with the dividend's sign, as C's fmod defines
+it (ISO/IEC 9899, 7.12.10.1): x1 - n * x2 exactly, where n is the
+quotient truncated toward zero. Broadcast and promoted as divide is;
+the result has the promoted dtype, or dtype, and holds the exact value.
+A zero result has the dividend's sign. An integer fmod by 0 is 0. A
+float fmod by 0, or of an infinite dividend, is NaN, and a NaN on
+either side gives NaN. A finite dividend over an infinite divisor is
+the dividend.""",
 )
 
 minimum = CatalogOp(
@@ -3248,6 +3314,8 @@ OPS_BY_OP = {
     Op.multiply: multiply,
     Op.divide: divide,
     Op.floor_divide: floor_divide,
+    Op.remainder: remainder,
+    Op.fmod: fmod,
     Op.minimum: minimum,
     Op.maximum: maximum,
     Op.logical_and: logical_and,
@@ -3359,6 +3427,7 @@ __all__ = [
     "floor",
     "floor_div_scalar",
     "floor_divide",
+    "fmod",
     "greater",
     "greater_equal",
     "hypot",
@@ -3390,6 +3459,7 @@ __all__ = [
     "power",
     "radial_polynomial",
     "ramp",
+    "remainder",
     "reshape",
     "resize",
     "rgb_apply_gain_table_map",
