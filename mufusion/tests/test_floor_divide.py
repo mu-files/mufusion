@@ -116,6 +116,43 @@ def test_float_floor_divide_matches_numpy(dtype):
     _check(_by_operator(mu, 2, mu.Array(second)), _by_operator(np, 2, second))
 
 
+# Float32 pairs whose quotient passes 2**23, where a division computed as a
+# multiply by the divisor's reciprocal gives another integer than NumPy's,
+# and pairs whose float32 quotient rounds up to the integer the exact
+# quotient is just below.
+_LARGE_QUOTIENTS = (
+    (1050284.75, 0.1),
+    (16778038.0, 3.0),
+    (10488089.0, -2.5),
+    (-29360164.0, 7.0),
+    (3.0e7, 0.6328723),
+    (1446.746, 0.6328723),
+    (11820.812, 9.487008),
+)
+
+
+def test_a_float32_quotient_past_2_to_the_23_matches_numpy():
+    dividends = np.array([pair[0] for pair in _LARGE_QUOTIENTS], np.float32)
+    divisors = np.array([pair[1] for pair in _LARGE_QUOTIENTS], np.float32)
+    count = len(_LARGE_QUOTIENTS)
+    every_dividend = np.repeat(dividends[:, None], count, axis=1)
+    every_divisor = np.repeat(divisors[None, :], count, axis=0)
+    _check(
+        _quot(mu, mu.Array(every_dividend), mu.Array(every_divisor)),
+        _quot(np, every_dividend, every_divisor),
+    )
+    for divisor in divisors:
+        _check(
+            _quot(mu, mu.Array(every_dividend), divisor),
+            _quot(np, every_dividend, divisor),
+        )
+    for dividend in dividends:
+        _check(
+            _quot(mu, dividend, mu.Array(every_divisor)),
+            _quot(np, dividend, every_divisor),
+        )
+
+
 def test_channel_broadcast_matches_numpy():
     full = np.arange(30, dtype=np.uint8).reshape(2, 5, 3)
     mono = np.arange(10, dtype=np.uint8).reshape(2, 5, 1) % np.uint8(4)
