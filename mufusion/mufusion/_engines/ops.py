@@ -33,6 +33,12 @@ class Op(IntEnum):
     logical_or = 15
     logical_xor = 16
     logical_not = 17
+    equal = 81
+    not_equal = 82
+    less = 83
+    less_equal = 84
+    greater = 85
+    greater_equal = 86
     bitwise_and = 18
     bitwise_or = 19
     bitwise_xor = 20
@@ -684,6 +690,101 @@ logical_not = CatalogOp(
     doc="""\
 Nonzero is false, including NaN and inf. +0 and -0 are true. The
 result is bool.""",
+)
+
+equal = CatalogOp(
+    meta=OpMeta(op=Op.equal, requires_2d=False, is_cfa=False, is_3chan=False),
+    in_channels=(None, None),
+    n_inputs=2,
+    variable_input=False,
+    attr_specs=tuple(json.loads(r"""[]""")),
+    dtype="dtype:bool",
+    channels="same",
+    geometry="broadcast",
+    doc="""\
+True where the two samples of a pair are equal.
+
+The rules of equal, not_equal, less, less_equal, greater and
+greater_equal: the inputs may have different dtypes, and each pair is
+compared at NumPy's promotion of the two, which holds every value of
+both, so the comparison is of the values themselves. A bool is 0 or
+1. Floats compare as IEEE 754 defines (IEEE 754-2019, section 5.11):
+a NaN is unequal to everything, itself included, so not_equal is true
+and the others are false where either sample is NaN; +0 equals -0;
+and an infinity compares beyond every finite value. The result is
+bool. The inputs broadcast as in NumPy: each input's frames, rows,
+columns, and channels match the output's, or are 1 and are read at
+index 0 for every output index.""",
+)
+
+not_equal = CatalogOp(
+    meta=OpMeta(op=Op.not_equal, requires_2d=False, is_cfa=False, is_3chan=False),
+    in_channels=(None, None),
+    n_inputs=2,
+    variable_input=False,
+    attr_specs=tuple(json.loads(r"""[]""")),
+    dtype="dtype:bool",
+    channels="same",
+    geometry="broadcast",
+    doc="""\
+True where the two samples of a pair differ, with the rules equal
+defines.""",
+)
+
+less = CatalogOp(
+    meta=OpMeta(op=Op.less, requires_2d=False, is_cfa=False, is_3chan=False),
+    in_channels=(None, None),
+    n_inputs=2,
+    variable_input=False,
+    attr_specs=tuple(json.loads(r"""[]""")),
+    dtype="dtype:bool",
+    channels="same",
+    geometry="broadcast",
+    doc="""\
+True where the first sample of a pair is less than the second, with
+the rules equal defines.""",
+)
+
+less_equal = CatalogOp(
+    meta=OpMeta(op=Op.less_equal, requires_2d=False, is_cfa=False, is_3chan=False),
+    in_channels=(None, None),
+    n_inputs=2,
+    variable_input=False,
+    attr_specs=tuple(json.loads(r"""[]""")),
+    dtype="dtype:bool",
+    channels="same",
+    geometry="broadcast",
+    doc="""\
+True where the first sample of a pair is less than or equal to the
+second, with the rules equal defines.""",
+)
+
+greater = CatalogOp(
+    meta=OpMeta(op=Op.greater, requires_2d=False, is_cfa=False, is_3chan=False),
+    in_channels=(None, None),
+    n_inputs=2,
+    variable_input=False,
+    attr_specs=tuple(json.loads(r"""[]""")),
+    dtype="dtype:bool",
+    channels="same",
+    geometry="broadcast",
+    doc="""\
+True where the first sample of a pair is greater than the second, with
+the rules equal defines.""",
+)
+
+greater_equal = CatalogOp(
+    meta=OpMeta(op=Op.greater_equal, requires_2d=False, is_cfa=False, is_3chan=False),
+    in_channels=(None, None),
+    n_inputs=2,
+    variable_input=False,
+    attr_specs=tuple(json.loads(r"""[]""")),
+    dtype="dtype:bool",
+    channels="same",
+    geometry="broadcast",
+    doc="""\
+True where the first sample of a pair is greater than or equal to the
+second, with the rules equal defines.""",
 )
 
 bitwise_and = CatalogOp(
@@ -3153,6 +3254,12 @@ OPS_BY_OP = {
     Op.logical_or: logical_or,
     Op.logical_xor: logical_xor,
     Op.logical_not: logical_not,
+    Op.equal: equal,
+    Op.not_equal: not_equal,
+    Op.less: less,
+    Op.less_equal: less_equal,
+    Op.greater: greater,
+    Op.greater_equal: greater_equal,
     Op.bitwise_and: bitwise_and,
     Op.bitwise_or: bitwise_or,
     Op.bitwise_xor: bitwise_xor,
@@ -3244,6 +3351,7 @@ __all__ = [
     "cos",
     "div_scalar",
     "divide",
+    "equal",
     "exp",
     "exp2",
     "expm1",
@@ -3251,8 +3359,12 @@ __all__ = [
     "floor",
     "floor_div_scalar",
     "floor_divide",
+    "greater",
+    "greater_equal",
     "hypot",
     "left_shift",
+    "less",
+    "less_equal",
     "log",
     "log10",
     "log1p",
@@ -3272,6 +3384,7 @@ __all__ = [
     "mul_scalar",
     "multiply",
     "negative",
+    "not_equal",
     "orientation",
     "pad",
     "power",

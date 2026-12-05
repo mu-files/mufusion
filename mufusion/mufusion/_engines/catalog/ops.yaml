@@ -594,6 +594,101 @@ ops:
         dtype: bool
     attrs: []
 
+  # True where the two samples of a pair are equal.
+  #
+  # The rules of equal, not_equal, less, less_equal, greater and
+  # greater_equal: the inputs may have different dtypes, and each pair is
+  # compared at NumPy's promotion of the two, which holds every value of
+  # both, so the comparison is of the values themselves. A bool is 0 or
+  # 1. Floats compare as IEEE 754 defines (IEEE 754-2019, section 5.11):
+  # a NaN is unequal to everything, itself included, so not_equal is true
+  # and the others are false where either sample is NaN; +0 equals -0;
+  # and an infinity compares beyond every finite value. The result is
+  # bool. The inputs broadcast as in NumPy: each input's frames, rows,
+  # columns, and channels match the output's, or are 1 and are read at
+  # index 0 for every output index.
+  - name: equal
+    id: 81
+    needs_frame_index: true
+    inputs:
+      - channels: any
+      - channels: any
+    outputs:
+      - channels: same
+        dtype: bool
+        geometry: broadcast
+    attrs: []
+
+  # True where the two samples of a pair differ, with the rules equal
+  # defines.
+  - name: not_equal
+    id: 82
+    needs_frame_index: true
+    inputs:
+      - channels: any
+      - channels: any
+    outputs:
+      - channels: same
+        dtype: bool
+        geometry: broadcast
+    attrs: []
+
+  # True where the first sample of a pair is less than the second, with
+  # the rules equal defines.
+  - name: less
+    id: 83
+    needs_frame_index: true
+    inputs:
+      - channels: any
+      - channels: any
+    outputs:
+      - channels: same
+        dtype: bool
+        geometry: broadcast
+    attrs: []
+
+  # True where the first sample of a pair is less than or equal to the
+  # second, with the rules equal defines.
+  - name: less_equal
+    id: 84
+    needs_frame_index: true
+    inputs:
+      - channels: any
+      - channels: any
+    outputs:
+      - channels: same
+        dtype: bool
+        geometry: broadcast
+    attrs: []
+
+  # True where the first sample of a pair is greater than the second, with
+  # the rules equal defines.
+  - name: greater
+    id: 85
+    needs_frame_index: true
+    inputs:
+      - channels: any
+      - channels: any
+    outputs:
+      - channels: same
+        dtype: bool
+        geometry: broadcast
+    attrs: []
+
+  # True where the first sample of a pair is greater than or equal to the
+  # second, with the rules equal defines.
+  - name: greater_equal
+    id: 86
+    needs_frame_index: true
+    inputs:
+      - channels: any
+      - channels: any
+    outputs:
+      - channels: same
+        dtype: bool
+        geometry: broadcast
+    attrs: []
+
   # The bitwise AND of each pair of samples.
   #
   # The rules of bitwise_and, bitwise_or and bitwise_xor: the inputs may

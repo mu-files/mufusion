@@ -371,26 +371,28 @@ class Array:
             "and use NumPy"
         )
 
-    def __eq__(self, other: Any) -> NoReturn:  # type: ignore[override]
-        self._not_built(operator.eq, other, "==")
+    def __eq__(self, other: Any) -> "Array":  # type: ignore[override]
+        return _compare(catalog.equal, operator.eq, self, other)
 
-    def __ne__(self, other: Any) -> NoReturn:  # type: ignore[override]
-        self._not_built(operator.ne, other, "!=")
+    def __ne__(self, other: Any) -> "Array":  # type: ignore[override]
+        return _compare(catalog.not_equal, operator.ne, self, other)
 
-    def __lt__(self, other: Any) -> NoReturn:
-        self._not_built(operator.lt, other, "<")
+    def __lt__(self, other: Any) -> "Array":
+        return _compare(catalog.less, operator.lt, self, other)
 
-    def __le__(self, other: Any) -> NoReturn:
-        self._not_built(operator.le, other, "<=")
+    def __le__(self, other: Any) -> "Array":
+        return _compare(catalog.less_equal, operator.le, self, other)
 
-    def __gt__(self, other: Any) -> NoReturn:
-        self._not_built(operator.gt, other, ">")
+    def __gt__(self, other: Any) -> "Array":
+        return _compare(catalog.greater, operator.gt, self, other)
 
-    def __ge__(self, other: Any) -> NoReturn:
-        self._not_built(operator.ge, other, ">=")
+    def __ge__(self, other: Any) -> "Array":
+        return _compare(catalog.greater_equal, operator.ge, self, other)
 
-    def __contains__(self, value: Any) -> NoReturn:
-        self._not_built(operator.eq, value, "in")
+    def __contains__(self, value: Any) -> bool:
+        """Whether any sample equals ``value``, as NumPy's ``in``: ``self ==
+        value`` is realized."""
+        return bool(np.any((self == value).realize()))
 
     def __mod__(self, other: Any) -> NoReturn:
         self._not_built(operator.mod, other, "%")
@@ -1012,6 +1014,7 @@ from ._indexing import (  # noqa: E402
     _without_dropped_axes,
 )
 from ._operands import (  # noqa: E402
+    _compare,
     _elementwise,
     _is_bool,
     _logical_operand,

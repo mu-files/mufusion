@@ -799,19 +799,26 @@ def _contains(lib, x, value):
     return value in _source(lib, x)
 
 
-@pytest.mark.parametrize("value", (1.0, 7, "a", None, [1.0, 2.0], [[1.0]]), ids=repr)
+@pytest.mark.parametrize(
+    "value",
+    (1.0, 7, 0.5, float("nan"), "a", None, [1.0, 2.0], [[1.0]], [[8.0, 1.0, 9.0]]),
+    ids=repr,
+)
 @pytest.mark.parametrize("shape", ((7,), (5, 7), (5, 7, 3)))
-def test_in_is_not_implemented_or_numpy_s_error(shape, value):
-    """``in`` compares samples, which mu does not build yet; a value that
-    does not broadcast against the array raises NumPy's ValueError."""
-    x = np.ones(shape, np.float32)
+def test_in_matches_numpy(shape, value):
+    """``in`` is NumPy's answer, whether any sample equals the value, also
+    for a string or ``None``, which no sample equals; a value that does not
+    broadcast against the array raises NumPy's ValueError."""
+    x = (np.arange(np.prod(shape)) % 7).astype(np.float32).reshape(shape)
     try:
-        _contains(np, x, value)
-        expected = NotImplementedError
+        want = _contains(np, x, value)
     except Exception as error:
-        expected = type(error)
-    with pytest.raises(expected):
-        _contains(mu, x, value)
+        with pytest.raises(type(error)):
+            _contains(mu, x, value)
+        return
+    got = _contains(mu, x, value)
+    assert type(got) is bool
+    assert got == want
 
 
 def test_an_array_is_unhashable_as_an_ndarray_is():

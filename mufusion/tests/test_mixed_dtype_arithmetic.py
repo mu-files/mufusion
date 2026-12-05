@@ -213,10 +213,7 @@ _ARITHMETIC = ("add", "sub", "mul", "truediv", "floordiv")
 _NOT_RUN = {"matmul": "its operand is a matrix, whose shapes test_matmul.py covers"}
 # Operators mu.Array does not build yet. Each raises NotImplementedError
 # where NumPy gives a result, and NumPy's exception where NumPy raises.
-_NOT_BUILT = {
-    **dict.fromkeys(("eq", "ne", "lt", "le", "gt", "ge"), "no comparison op yet"),
-    **dict.fromkeys(("mod", "divmod"), "no remainder op yet"),
-}
+_NOT_BUILT = dict.fromkeys(("mod", "divmod"), "no remainder op yet")
 
 
 def _operator(name):

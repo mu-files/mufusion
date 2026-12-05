@@ -18,6 +18,7 @@ from .._engines.ops import CatalogOp
 from .._operands import (
     _binary_function,
     _bitwise_unary,
+    _comparison,
     _copy_integral_unary,
     _float_unary,
     _is_bool,
@@ -110,6 +111,43 @@ def logical_xor(x1: ArrayLike, x2: ArrayLike) -> "Array":
 def logical_not(x: ArrayLike) -> "Array":
     """NumPy's ``logical_not``."""
     return emit(catalog.logical_not, _logical_operand(x))
+
+
+@with_catalog_definition(catalog.equal)
+def equal(x1: Any, x2: Any) -> "Array":
+    """NumPy's ``equal``. A complex constant, and a constant array of
+    strings or objects, raise ``NotImplementedError``."""
+    return _comparison(catalog.equal, np.equal, x1, x2)
+
+
+@with_catalog_definition(catalog.not_equal)
+def not_equal(x1: Any, x2: Any) -> "Array":
+    """NumPy's ``not_equal``. The rules are in ``equal``'s definition."""
+    return _comparison(catalog.not_equal, np.not_equal, x1, x2)
+
+
+@with_catalog_definition(catalog.less)
+def less(x1: Any, x2: Any) -> "Array":
+    """NumPy's ``less``. The rules are in ``equal``'s definition."""
+    return _comparison(catalog.less, np.less, x1, x2)
+
+
+@with_catalog_definition(catalog.less_equal)
+def less_equal(x1: Any, x2: Any) -> "Array":
+    """NumPy's ``less_equal``. The rules are in ``equal``'s definition."""
+    return _comparison(catalog.less_equal, np.less_equal, x1, x2)
+
+
+@with_catalog_definition(catalog.greater)
+def greater(x1: Any, x2: Any) -> "Array":
+    """NumPy's ``greater``. The rules are in ``equal``'s definition."""
+    return _comparison(catalog.greater, np.greater, x1, x2)
+
+
+@with_catalog_definition(catalog.greater_equal)
+def greater_equal(x1: Any, x2: Any) -> "Array":
+    """NumPy's ``greater_equal``. The rules are in ``equal``'s definition."""
+    return _comparison(catalog.greater_equal, np.greater_equal, x1, x2)
 
 
 @with_catalog_definition(catalog.bitwise_and)
