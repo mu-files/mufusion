@@ -93,8 +93,16 @@ def _by_builtin(lib, x1, x2):
         return builtins.divmod(x1, x2)
 
 
+def _floor_divide(lib, x1, x2):
+    """``floor_divide(x1, x2)``."""
+    with np.errstate(all="ignore"):
+        return lib.floor_divide(x1, x2)
+
+
 _REMAINDERS = (_remainder, _mod, _fmod, _by_operator)
 _DIVMODS = (_divmod, _by_builtin)
+# The divisions whose integer form by a constant divides by a multiplier.
+_INTEGER_DIVISIONS = (_remainder, _fmod, _by_operator, _floor_divide)
 
 
 def _check(got, want):
@@ -164,6 +172,74 @@ def test_a_remainder_by_one_channel_matches_numpy(dtype, function, channels):
         mono = mono * np.asarray(-0.75, dtype)
     _check(function(mu, mu.Array(full), mu.Array(mono)), function(np, full, mono))
     _check(function(mu, mu.Array(mono), mu.Array(full)), function(np, mono, full))
+
+
+def _integer_divisors(dtype):
+    """Every uint8 value, or uint16 divisors of each form a division by
+    a multiplier takes: 0, 1, each power of two and the integers beside
+    it, 65535, and others."""
+    if dtype == "uint8":
+        return list(range(256))
+    divisors = {0, 1, 3, 7, 10, 255, 641, 6700, 65535}
+    for exponent in range(1, 16):
+        divisors.update((2**exponent - 1, 2**exponent, 2**exponent + 1))
+    return sorted(divisors)
+
+
+@pytest.mark.parametrize("function", _INTEGER_DIVISIONS)
+@pytest.mark.parametrize("dtype", ["uint8", "uint16"])
+def test_an_integer_division_by_each_constant_matches_numpy(function, dtype):
+    """Every value of the dtype, on a row of 3 channels whose length leaves
+    samples past the last whole vector, by each divisor, a Python int,
+    which keeps the array's dtype."""
+    values = np.arange(np.iinfo(dtype).max + 1, dtype=dtype)
+    first = np.concatenate([values, values[:5]]).reshape(1, -1, 3)
+    for divisor in _integer_divisors(dtype):
+        _check(function(mu, mu.Array(first), divisor), function(np, first, divisor))
+
+
+@pytest.mark.parametrize("function", _INTEGER_DIVISIONS)
+@pytest.mark.parametrize(
+    "dtype, divisors",
+    [
+        ("uint8", (7, 0, 255)),
+        ("uint8", (3, 1, 2, 128)),
+        ("uint16", (7, 65535, 0)),
+        ("uint16", (641, 1, 32769, 3)),
+    ],
+)
+def test_an_integer_division_by_a_constant_per_channel_matches_numpy(
+    function, dtype, divisors
+):
+    """A divisor per channel, as an ndarray of the array's dtype, and the
+    divisor first."""
+    channels = len(divisors)
+    count = 1000 * channels
+    first = ((np.arange(count) * 7919) % (np.iinfo(dtype).max + 1)).astype(dtype)
+    first = first.reshape(10, 100, channels)
+    divisor = np.array(divisors, dtype=dtype)
+    _check(function(mu, mu.Array(first), divisor), function(np, first, divisor))
+    _check(function(mu, divisor, mu.Array(first)), function(np, divisor, first))
+
+
+def test_a_remainder_by_a_constant_is_one_scalar_node():
+    """A constant runs remainder_scalar or fmod_scalar, with reverse when
+    it comes first, and a constant per channel is one value per channel."""
+    array = mu.Array(np.arange(12, dtype=np.uint8).reshape(2, 2, 3))
+    per_channel = np.array([3, 5, 7], dtype=np.uint8)
+    for got, op, value, reverse in (
+        (array % 7, Op.remainder_scalar, [7.0], None),
+        (mu.mod(array, 7), Op.remainder_scalar, [7.0], None),
+        (7 % array, Op.remainder_scalar, [7.0], True),
+        (mu.fmod(array, 7), Op.fmod_scalar, [7.0], None),
+        (mu.fmod(7, array), Op.fmod_scalar, [7.0], True),
+        (array % per_channel, Op.remainder_scalar, [3.0, 5.0, 7.0], None),
+        (divmod(array, 7)[1], Op.remainder_scalar, [7.0], None),
+    ):
+        assert got._node.op is op
+        assert got._node.inputs == (array,)
+        assert list(got._node.attrs["value"]) == value
+        assert got._node.attrs.get("reverse") == reverse
 
 
 @pytest.mark.parametrize("function", _DIVMODS)

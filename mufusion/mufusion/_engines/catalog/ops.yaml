@@ -316,6 +316,66 @@ ops:
         count: 1
         optional: true
 
+  # x % value for each sample, or value % x with reverse: true, as
+  # remainder defines it for a pair of samples. The result has the input's
+  # dtype, or dtype. value and per_frame are as add_scalar defines them.
+  - name: remainder_scalar
+    id: 89
+    needs_frame_index: true
+    inputs:
+      - channels: any
+    outputs:
+      - channels: same
+        dtype:
+          from_attr: dtype
+          default: same
+    attrs:
+      - key: value
+        type: f32_array
+        count: 0
+      - key: per_frame
+        type: bool
+        count: 1
+        optional: true
+      - key: reverse
+        type: bool
+        count: 1
+        optional: true
+      - key: dtype
+        type: string
+        count: 1
+        optional: true
+
+  # fmod(x, value) for each sample, or fmod(value, x) with reverse: true,
+  # as fmod defines it for a pair of samples. The result has the input's
+  # dtype, or dtype. value and per_frame are as add_scalar defines them.
+  - name: fmod_scalar
+    id: 90
+    needs_frame_index: true
+    inputs:
+      - channels: any
+    outputs:
+      - channels: same
+        dtype:
+          from_attr: dtype
+          default: same
+    attrs:
+      - key: value
+        type: f32_array
+        count: 0
+      - key: per_frame
+        type: bool
+        count: 1
+        optional: true
+      - key: reverse
+        type: bool
+        count: 1
+        optional: true
+      - key: dtype
+        type: string
+        count: 1
+        optional: true
+
   # The smaller of each sample and value. The result has the input's
   # dtype, or dtype. A NaN on either side gives NaN. Which NaN, and which
   # zero where both are zero, is not specified. A sample gets the same

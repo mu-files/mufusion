@@ -20,6 +20,8 @@ class Op(IntEnum):
     mul_scalar = 2
     div_scalar = 3
     floor_div_scalar = 4
+    remainder_scalar = 89
+    fmod_scalar = 90
     minimum_scalar = 5
     maximum_scalar = 6
     add = 7
@@ -372,6 +374,90 @@ input's dtype, or dtype. An integer division by zero writes 0. A float
 division by zero writes a signed infinity, 0/0 and an infinite
 dividend over a finite divisor are NaN, and -0 keeps its sign.
 reverse puts value first.""",
+)
+
+remainder_scalar = CatalogOp(
+    meta=OpMeta(
+        op=Op.remainder_scalar, requires_2d=False, is_cfa=False, is_3chan=False
+    ),
+    in_channels=(None,),
+    n_inputs=1,
+    variable_input=False,
+    attr_specs=tuple(
+        json.loads(r"""[
+  {
+    "count": 0,
+    "key": "value",
+    "type": "f32_array"
+  },
+  {
+    "count": 1,
+    "key": "per_frame",
+    "optional": true,
+    "type": "bool"
+  },
+  {
+    "count": 1,
+    "key": "reverse",
+    "optional": true,
+    "type": "bool"
+  },
+  {
+    "count": 1,
+    "key": "dtype",
+    "optional": true,
+    "type": "string"
+  }
+]""")
+    ),
+    dtype="attr:dtype|same",
+    channels="same",
+    geometry=None,
+    doc="""\
+x % value for each sample, or value % x with reverse: true, as
+remainder defines it for a pair of samples. The result has the input's
+dtype, or dtype. value and per_frame are as add_scalar defines them.""",
+)
+
+fmod_scalar = CatalogOp(
+    meta=OpMeta(op=Op.fmod_scalar, requires_2d=False, is_cfa=False, is_3chan=False),
+    in_channels=(None,),
+    n_inputs=1,
+    variable_input=False,
+    attr_specs=tuple(
+        json.loads(r"""[
+  {
+    "count": 0,
+    "key": "value",
+    "type": "f32_array"
+  },
+  {
+    "count": 1,
+    "key": "per_frame",
+    "optional": true,
+    "type": "bool"
+  },
+  {
+    "count": 1,
+    "key": "reverse",
+    "optional": true,
+    "type": "bool"
+  },
+  {
+    "count": 1,
+    "key": "dtype",
+    "optional": true,
+    "type": "string"
+  }
+]""")
+    ),
+    dtype="attr:dtype|same",
+    channels="same",
+    geometry=None,
+    doc="""\
+fmod(x, value) for each sample, or fmod(value, x) with reverse: true,
+as fmod defines it for a pair of samples. The result has the input's
+dtype, or dtype. value and per_frame are as add_scalar defines them.""",
 )
 
 minimum_scalar = CatalogOp(
@@ -3307,6 +3393,8 @@ OPS_BY_OP = {
     Op.mul_scalar: mul_scalar,
     Op.div_scalar: div_scalar,
     Op.floor_div_scalar: floor_div_scalar,
+    Op.remainder_scalar: remainder_scalar,
+    Op.fmod_scalar: fmod_scalar,
     Op.minimum_scalar: minimum_scalar,
     Op.maximum_scalar: maximum_scalar,
     Op.add: add,
@@ -3428,6 +3516,7 @@ __all__ = [
     "floor_div_scalar",
     "floor_divide",
     "fmod",
+    "fmod_scalar",
     "greater",
     "greater_equal",
     "hypot",
@@ -3460,6 +3549,7 @@ __all__ = [
     "radial_polynomial",
     "ramp",
     "remainder",
+    "remainder_scalar",
     "reshape",
     "resize",
     "rgb_apply_gain_table_map",

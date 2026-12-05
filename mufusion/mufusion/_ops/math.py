@@ -25,6 +25,7 @@ from .._operands import (
     _is_integer,
     _logical_binary,
     _logical_operand,
+    _numpy_result_dtype,
 )
 from ._catalog_doc import with_catalog_definition
 
@@ -39,13 +40,22 @@ def _arithmetic_function(
     """``array_op`` of ``x1`` and ``x2``, through ``Array._scalar_op``
     with the scalar op ``scalar_op``. ``x1`` is ingested when neither
     is an Array. A constant first is the scalar op's ``reverse`` when the
-    op has one; the other ops are commutative."""
-    _constant_operands(array_op.meta.name, x1, x2)
+    op has one; the other ops are commutative. Two scalars raise
+    ``NotImplementedError``, after NumPy's own error where it raises one,
+    since NumPy gives a zero-dimensional array."""
+    name = array_op.meta.name
+    _constant_operands(name, x1, x2)
     if isinstance(x1, Array):
         return x1._scalar_op(scalar_op, array_op, x2, dtype=dtype)
     if isinstance(x2, Array):
         reverse = any(item["key"] == "reverse" for item in scalar_op.attr_specs)
         return x2._scalar_op(scalar_op, array_op, x1, reverse=reverse, dtype=dtype)
+    if np.ndim(x1) == np.ndim(x2) == 0:
+        _numpy_result_dtype(name, x1, x2)
+        raise NotImplementedError(
+            f"{name} of two scalars is a zero-dimensional array, which mu.Array "
+            f"does not hold; call np.{name}"
+        )
     return Array(x1)._scalar_op(scalar_op, array_op, x2, dtype=dtype)
 
 
@@ -262,12 +272,15 @@ def remainder(
     """NumPy's ``remainder``: ``x1 % x2``. ``mod`` is this function.
     ``dtype`` is NumPy's, with a constant cast to it as NumPy casts it.
 
-    Where NumPy gives float64, as for a Python ``float`` beside an
-    integer, the result is float32. A result NumPy gives in another dtype
-    than uint8, uint16, float16 or float32, such as int8 for two bools,
-    raises ``NotImplementedError``.
+    A constant operand runs the catalog op ``remainder_scalar``, with the
+    same rules. Where NumPy gives float64, as for a Python ``float``
+    beside an integer, the result is float32. A result NumPy gives in
+    another dtype than uint8, uint16, float16 or float32, such as int8 for
+    two bools, raises ``NotImplementedError``.
     """
-    return _binary_function(catalog.remainder, x1, x2, dtype, _ARITHMETIC_DTYPES)
+    return _arithmetic_function(
+        catalog.remainder_scalar, catalog.remainder, x1, x2, dtype
+    )
 
 
 mod = remainder
@@ -280,11 +293,12 @@ def fmod(
     """NumPy's ``fmod``. ``dtype`` is NumPy's, with a constant cast to it
     as NumPy casts it.
 
-    Where NumPy gives float64, as for a Python ``float`` beside an
+    A constant operand runs the catalog op ``fmod_scalar``, with the same
+    rules. Where NumPy gives float64, as for a Python ``float`` beside an
     integer, the result is float32. A result NumPy gives in another dtype
     than uint8, uint16, float16 or float32 raises ``NotImplementedError``.
     """
-    return _binary_function(catalog.fmod, x1, x2, dtype, _ARITHMETIC_DTYPES)
+    return _arithmetic_function(catalog.fmod_scalar, catalog.fmod, x1, x2, dtype)
 
 
 def divmod(
