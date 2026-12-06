@@ -52,14 +52,37 @@ def pytest_report_header(config):
 # =============================================================================
 
 
+# Whether this run has fetched the test data, so the hook and the fixture
+# below fetch it once between them.
+_test_data_fetched = False
+
+
+def pytest_sessionstart(session):
+    """Fetch the test data before pytest collects the tests, so that a test
+    whose cases are the files in it, as test_tiff_tag_registry.py's are,
+    finds them on the first run of a new checkout."""
+    _fetch_test_data()
+
+
 @pytest.fixture(scope="session", autouse=True)
 def ensure_test_data():
+    """Fetch the test data where pytest_sessionstart did not. pytest calls
+    that hook only in a conftest it loads before collecting, as it loads
+    this one when the run names muraw/tests or a path in it."""
+    _fetch_test_data()
+
+
+def _fetch_test_data():
     """Clone test data repository from GitHub if not present.
 
-    This fixture runs once per test session before any tests execute.
     If the dngfiles directory is not a git repository, it clones the
     mu-image-testdata repository. If it exists, it pulls the latest changes.
+    Once per run.
     """
+    global _test_data_fetched
+    if _test_data_fetched:
+        return
+    _test_data_fetched = True
     dngfiles_dir = Path(__file__).parent / "dngfiles"
 
     # Check if dngfiles is already a git repository

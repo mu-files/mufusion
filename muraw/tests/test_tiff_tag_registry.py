@@ -25,23 +25,28 @@ from muraw.tiff_metadata import (
     encode_tag_value,
 )
 
-DNGFILES_DIR = (
-    Path(__file__).parent.parent.parent.parent / "mu-image-testdata" / "dngtestfiles"
-)
+# The test data that conftest.py fetches from GitHub before the tests are
+# collected, which every checkout has.
+FETCHED_DNG_DIR = Path(__file__).parent / "dngfiles"
+# A larger set of DNG files that is not on GitHub, in dngtestfiles/ of a
+# mu-image-testdata checkout beside this repo, read where there is one.
+LOCAL_DNG_DIR = Path(__file__).parents[3] / "mu-image-testdata" / "dngtestfiles"
 
 
 def get_dng_files():
-    """Get list of DNG files for parametrized tests (searches recursively)."""
+    """The DNG files of both folders, each searched recursively and with
+    either case of the extension, for parametrized tests."""
     files = []
-    if DNGFILES_DIR.exists():
-        files.extend(DNGFILES_DIR.rglob("*.dng"))
+    for folder in (FETCHED_DNG_DIR, LOCAL_DNG_DIR):
+        if folder.exists():
+            files.extend(folder.rglob("*.dng", case_sensitive=False))
 
     # Warn if no files found
     if not files:
         import warnings
 
         warnings.warn(
-            f"No DNG files found in {DNGFILES_DIR}. "
+            f"No DNG files found in {FETCHED_DNG_DIR} or {LOCAL_DNG_DIR}. "
             f"Tests will be skipped. Please ensure test files are available.",
             UserWarning,
         )

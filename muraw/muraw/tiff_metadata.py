@@ -579,7 +579,9 @@ TIFF_TAG_TYPE_REGISTRY: dict[str, TagSpec] = {
         TiffType.ASCII, None, dng_ifd="exif"
     ),  # 37394 (0x9212)
     "ImageHistory": TagSpec(TiffType.ASCII, None, dng_ifd="exif"),  # 37395 (0x9213)
-    "SubjectLocation": TagSpec(TiffType.SHORT, 2, dng_ifd="exif"),  # 37396 (0x9214)
+    # Exif names tag 37396 SubjectArea, with 2, 3 or 4 values: a point, a
+    # circle or a rectangle (Exif 2.2 and later).
+    "SubjectLocation": TagSpec(TiffType.SHORT, None, dng_ifd="exif"),  # 37396 (0x9214)
     "ExposureIndex": TagSpec(TiffType.RATIONAL, 1, dng_ifd="exif"),  # 37397 (0x9215)
     "TIFFEPStandardID": TagSpec(TiffType.BYTE, 4, dng_ifd="exif"),  # 37398 (0x9216)
     "SensingMethod": TagSpec(TiffType.SHORT, 1, dng_ifd="ifd0"),  # 37399 (0x9217)
