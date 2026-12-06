@@ -111,14 +111,10 @@ def _operand_is_bool(other: Any) -> bool:
 
 
 def _logical_operand(value: Any) -> "Array":
-    """``value`` as an Array. A scalar gains one axis, since an Array has
-    at least one."""
+    """``value`` as an Array. A scalar is a zero-dimensional one."""
     if isinstance(value, Array):
         return value
-    samples = np.asarray(value)
-    if samples.ndim == 0:
-        samples = samples.reshape(1)
-    return Array(samples)
+    return Array(np.asarray(value))
 
 
 def _operand_dtype(value: Any) -> np.dtype:
@@ -131,7 +127,7 @@ def _operand_dtype(value: Any) -> np.dtype:
 
 def _operand_array(value: Any, dtype: np.dtype) -> "Array":
     """``value`` as an Array of ``dtype``. A constant is cast to ``dtype``
-    first, and a scalar gains one axis."""
+    first, and a scalar is a zero-dimensional Array."""
     if type(value) in (int, float):
         value = np.array(value, dtype=dtype)
     elif not isinstance(value, Array):
@@ -372,9 +368,9 @@ def _compare(
 def _comparison(spec: CatalogOp, ufunc: np.ufunc, x1: Any, x2: Any) -> "Array":
     """NumPy's comparison ``ufunc`` of ``x1`` and ``x2``, as the op
     ``spec``. An Array second is compared first, with the comparison of
-    its arguments exchanged. Two constants that are not Arrays are
-    ``NotImplementedError`` when NumPy's result is zero-dimensional, which
-    mu.Array does not hold; otherwise the one of more axes is ingested."""
+    its arguments exchanged. Two scalars that are not Arrays are
+    ``NotImplementedError``, since neither is an array for mu to compute
+    on; otherwise the one of more axes is ingested."""
     _constant_operands(spec.meta.name, x1, x2)
     if isinstance(x1, Array):
         return _compare(spec, ufunc, x1, x2)
@@ -385,8 +381,9 @@ def _comparison(spec: CatalogOp, ufunc: np.ufunc, x1: Any, x2: Any) -> "Array":
         ufunc(_stand_in(x1), _stand_in(x2))
     if np.ndim(x1) == np.ndim(x2) == 0:
         raise NotImplementedError(
-            f"{spec.meta.name} of two scalars is a zero-dimensional array, which "
-            f"mu.Array does not hold; call np.{spec.meta.name}"
+            f"{spec.meta.name} of two scalars has no array to compute on; call "
+            f"np.{spec.meta.name}, or make one operand a zero-dimensional "
+            "mu.Array, such as mu.Array(np.float32(2.5))"
         )
     if np.ndim(x1) >= np.ndim(x2):
         return _compare(spec, ufunc, Array(x1), x2)
@@ -483,8 +480,9 @@ def _binary_function(
         and np.ndim(x1) == np.ndim(x2) == 0
     ):
         raise NotImplementedError(
-            f"{name} of two scalars is a zero-dimensional array, which mu.Array "
-            f"does not hold; call np.{name}"
+            f"{name} of two scalars has no array to compute on; call np.{name}, "
+            "or make one operand a zero-dimensional mu.Array, such as "
+            "mu.Array(np.float32(2.5))"
         )
     x1, x2 = (
         x if isinstance(x, Array) else _operand_array(x, result) for x in (x1, x2)

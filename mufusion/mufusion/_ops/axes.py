@@ -64,6 +64,7 @@ def flip(m: ArrayLike, axis: Any = None) -> "Array":
     ``axis=None`` flips every axis. A canvas-keeping view, so a later crop
     can still reach the parent.
     """
+    _values_only(axis, "mu.flip's axis")
     m = Array(m)
     ndim = m.meta.ndim
     flipped = range(ndim) if axis is None else normalize_axis_tuple(axis, ndim)
@@ -156,6 +157,7 @@ def transpose(a: ArrayLike, axes: Any = None) -> "Array":
 
     ``axes=None`` reverses the axes, so ``(H, W, C)`` becomes ``(C, W, H)``.
     """
+    _values_only(axes, "mu.transpose's axes")
     a = Array(a)
     if axes is None:
         return _permute(a, tuple(reversed(range(a.meta.ndim))))
@@ -175,6 +177,8 @@ def permute_dims(a: ArrayLike, axes: Any = None) -> "Array":
 
 def swapaxes(a: ArrayLike, axis1: int, axis2: int) -> "Array":
     """Swap two axes. Same arguments as ``numpy.swapaxes``."""
+    _values_only(axis1, "mu.swapaxes's axis1")
+    _values_only(axis2, "mu.swapaxes's axis2")
     a = Array(a)
     first = normalize_axis_index(int(axis1), a.meta.ndim, "axis1")
     second = normalize_axis_index(int(axis2), a.meta.ndim, "axis2")
@@ -185,6 +189,8 @@ def swapaxes(a: ArrayLike, axis1: int, axis2: int) -> "Array":
 
 def moveaxis(a: ArrayLike, source: Any, destination: Any) -> "Array":
     """Move axes to new positions. Same arguments as ``numpy.moveaxis``."""
+    _values_only(source, "mu.moveaxis's source")
+    _values_only(destination, "mu.moveaxis's destination")
     a = Array(a)
     sources = normalize_axis_tuple(source, a.meta.ndim, "source")
     destinations = normalize_axis_tuple(destination, a.meta.ndim, "destination")
@@ -205,6 +211,7 @@ def expand_dims(a: ArrayLike, axis: Any) -> "Array":
     result reads the same buffer. A result with more than 4 axes raises.
     The axis added to a 2D array is the channel axis.
     """
+    _values_only(axis, "mu.expand_dims's axis")
     a = Array(a)
     axes = tuple(axis) if isinstance(axis, (tuple, list)) else (axis,)
     out_ndim = len(axes) + a.meta.ndim
@@ -225,10 +232,19 @@ def squeeze(a: ArrayLike, axis: Any = None) -> "Array":
     """Remove axes of length 1. Same arguments as ``numpy.squeeze``.
 
     Removing a length-1 axis keeps the samples in the same order, so the
-    result reads the same buffer. Squeezing every axis away raises, because
-    an ``Array`` has at least one axis.
+    result reads the same buffer. Squeezing every axis away gives a
+    zero-dimensional array.
     """
+    _values_only(axis, "mu.squeeze's axis")
     a = Array(a)
+    if (
+        a.meta.ndim == 0
+        and axis is not None
+        and not isinstance(axis, (tuple, list))
+        and operator.index(axis) in (0, -1)
+    ):
+        # NumPy takes axis 0 or -1 of a zero-dimensional array as no axis.
+        return a
     if axis is None:
         removed = {position for position, size in enumerate(a.shape) if size == 1}
     else:
@@ -245,8 +261,6 @@ def squeeze(a: ArrayLike, axis: Any = None) -> "Array":
     shape = tuple(
         size for position, size in enumerate(a.shape) if position not in removed
     )
-    if not shape:
-        raise ValueError(f"squeeze of shape {a.shape} would leave no axes")
     return _reshape_layout(a, shape)
 
 

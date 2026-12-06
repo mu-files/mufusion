@@ -458,18 +458,23 @@ def test_squeeze_method_matches_numpy():
 
 
 def test_size_one_axis_change_is_a_reshape_node():
-    """A lazy shape change is a ``reshape`` node on the array, whatever the
-    change; the same shape is the array itself."""
+    """A lazy shape change that changes the engine's desc of the buffer is
+    a ``reshape`` node on the array, and a reshape of it reads the array
+    again where that gives the same result. A change that leaves the desc
+    as it was, as ``(N,)`` to ``(1, N)``, is the array's own node with the
+    new shape. The same shape is the array itself."""
     import mufusion as mu
 
     mono = Array(_mono()) * 2.0
     expanded = mu.expand_dims(mono, -1)
     assert expanded._node.op is Op.reshape
     assert expanded._node.inputs == (mono,)
-    assert mu.squeeze(expanded)._node.inputs == (expanded,)
+    assert mu.squeeze(expanded) is mono
     assert mu.squeeze(mono) is mono
     line = Array(_V) * 2.0
-    assert mu.expand_dims(line, 0)._node.op is Op.reshape
+    row = mu.expand_dims(line, 0)
+    assert row.shape == (1,) + line.shape
+    assert row._node is line._node
 
 
 def test_realizing_a_reshape_reshapes_the_realized_pixels():
@@ -583,13 +588,11 @@ def test_expand_dims_and_squeeze_errors_match_numpy(src, call):
     assert str(got.value) == str(want.value)
 
 
-def test_squeeze_to_no_axes_and_expand_past_four_axes_raise():
+def test_squeeze_to_no_axes_is_zero_dimensional_and_expand_past_four_axes_raises():
     import mufusion as mu
 
-    with pytest.raises(ValueError, match="would leave no axes"):
-        mu.squeeze(np.zeros((1, 1), np.float32))
-    with pytest.raises(ValueError, match="would leave no axes"):
-        mu.squeeze(np.zeros((1, 1, 1), np.float32))
+    assert mu.squeeze(np.zeros((1, 1), np.float32)).shape == ()
+    assert mu.squeeze(np.zeros((1, 1, 1), np.float32)).shape == ()
     with pytest.raises(ValueError, match="at most 4"):
         mu.expand_dims(_rgb(), (0, 1))
 
@@ -773,18 +776,20 @@ def _truth(lib, x):
     return bool(_source(lib, x))
 
 
-@pytest.mark.parametrize("value", (0.0, -0.0, 2.0, np.nan))
 @pytest.mark.parametrize("shape", _PROTOCOL_SHAPES)
-def test_truth_matches_numpy(shape, value):
-    """One sample's truth, and NumPy's ValueError for more samples or none."""
-    x = np.full(shape, value, np.float32)
+def test_truth_names_realize_or_raises_numpy_s_error(shape):
+    """The truth of one sample would compute the array, so it raises
+    ``NotImplementedError`` naming ``bool(x.realize())``; more samples, or
+    none, raise NumPy's ``ValueError``."""
+    x = np.full(shape, 2.0, np.float32)
     try:
-        want = _truth(np, x)
+        _truth(np, x)
     except Exception as error:
         with pytest.raises(type(error)):
             _truth(mu, x)
         return
-    assert _truth(mu, x) is want
+    with pytest.raises(NotImplementedError, match=r"bool\(x\.realize\(\)\)"):
+        _truth(mu, x)
 
 
 @pytest.mark.parametrize("shape", _PROTOCOL_SHAPES)
@@ -805,20 +810,20 @@ def _contains(lib, x, value):
     ids=repr,
 )
 @pytest.mark.parametrize("shape", ((7,), (5, 7), (5, 7, 3)))
-def test_in_matches_numpy(shape, value):
-    """``in`` is NumPy's answer, whether any sample equals the value, also
-    for a string or ``None``, which no sample equals; a value that does not
-    broadcast against the array raises NumPy's ValueError."""
+def test_in_names_realize_or_raises_numpy_s_error(shape, value):
+    """``in`` would compare the samples, so it raises
+    ``NotImplementedError`` naming ``value in x.realize()``, also for a
+    string or ``None``; a value that does not broadcast against the array
+    raises NumPy's ValueError."""
     x = (np.arange(np.prod(shape)) % 7).astype(np.float32).reshape(shape)
     try:
-        want = _contains(np, x, value)
+        _contains(np, x, value)
     except Exception as error:
         with pytest.raises(type(error)):
             _contains(mu, x, value)
         return
-    got = _contains(mu, x, value)
-    assert type(got) is bool
-    assert got == want
+    with pytest.raises(NotImplementedError, match=r"value in x\.realize\(\)"):
+        _contains(mu, x, value)
 
 
 def test_an_array_is_unhashable_as_an_ndarray_is():

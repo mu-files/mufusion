@@ -335,9 +335,10 @@ def realize(
 
 
 def _as_numpy_shape(array: Array) -> np.ndarray:
-    """``array``'s cached buffer in its NumPy shape: ``(N,)`` for a 1D array."""
+    """``array``'s cached buffer in its NumPy shape: ``(N,)`` for a 1D
+    array, and ``()`` for a zero-dimensional one."""
     assert array._data is not None
-    if array.meta.is_1d:
+    if array.meta.ndim <= 1:
         return array._data.reshape(array.meta.shape)
     return array._data
 

@@ -165,29 +165,32 @@ def _contained(lib, array, value):
     ids=lambda item: item[0],
 )
 @pytest.mark.parametrize("dtype", _DTYPES)
-def test_in_matches_numpy(dtype, constant):
-    """``in`` gives NumPy's answer, or NumPy's exception, for every kind of
-    constant, a constant mu does not compare included, since NumPy compares
-    the realized samples."""
+def test_in_names_realize_or_raises_numpy_s_error(dtype, constant):
+    """``in`` would compare the samples, so for every kind of constant
+    NumPy takes it raises ``NotImplementedError`` naming
+    ``value in x.realize()``, and NumPy's exception type for one NumPy
+    refuses."""
     array = _samples(dtype)
     _, value = constant
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
         try:
-            want = _contained(np, array, value)
+            _contained(np, array, value)
         except Exception as error:
             with pytest.raises(type(error)):
                 _contained(mu, mu.Array(array), value)
             return
-        assert _contained(mu, mu.Array(array), value) == want
+    with pytest.raises(NotImplementedError, match=r"value in x\.realize\(\)"):
+        _contained(mu, mu.Array(array), value)
 
 
 @pytest.mark.parametrize("dtype", _DTYPES)
-def test_in_with_an_array_value_matches_numpy(dtype):
+def test_in_with_an_array_value_names_realize(dtype):
     array = _samples(dtype)
     for value in (array[:1], array[::-1], np.zeros(1, dtype)):
-        want = _contained(np, array, value)
-        assert _contained(mu, mu.Array(array), mu.Array(value)) == want
+        _contained(np, array, value)
+        with pytest.raises(NotImplementedError, match=r"value in x\.realize\(\)"):
+            _contained(mu, mu.Array(array), mu.Array(value))
 
 
 @pytest.mark.parametrize("second_dtype", _DTYPES)

@@ -128,6 +128,11 @@ def _matmul_array_first(
     """``array @ matrix``: each pixel's channels times ``matrix``, in
     NumPy's result dtype or ``dtype``."""
     meta = array.meta
+    if meta.ndim == 0:
+        raise ValueError(
+            "matmul: Input operand 0 does not have enough dimensions "
+            f"(has 0, gufunc core with signature {_MATMUL_SIGNATURE} requires 1)"
+        )
     input_channels = array.shape[-1]
     if matrix.shape[0] != input_channels:
         raise ValueError(
@@ -137,8 +142,8 @@ def _matmul_array_first(
         )
     if meta.ndim == 1 and matrix.ndim == 1:
         raise NotImplementedError(
-            "matmul of two 1D arrays is one number, which mu.Array does not hold; "
-            "use np.dot(x.realize(), matrix)"
+            "matmul of two 1D arrays is a sum over the array, which mu does not "
+            "compute yet; use np.dot(x.realize(), matrix)"
         )
     columns = matrix.shape[1] if matrix.ndim == 2 else 1
     dtype = _matmul_result_dtype(array.dtype, matrix.dtype, dtype)
@@ -216,6 +221,11 @@ def _matmul_matrix_first(
     """``matrix @ array``. NumPy sums over ``array``'s second-to-last axis,
     which is a spatial axis unless ``array`` is 1D, so only a 1D ``array``
     is supported: ``matrix @ v`` is ``v @ matrix.T``."""
+    if array.meta.ndim == 0:
+        raise ValueError(
+            "matmul: Input operand 1 does not have enough dimensions "
+            f"(has 0, gufunc core with signature {_MATMUL_SIGNATURE} requires 1)"
+        )
     if array.meta.ndim != 1:
         raise NotImplementedError(
             f"matmul of a matrix and an array of shape {array.shape} is not supported: "
@@ -224,8 +234,8 @@ def _matmul_matrix_first(
         )
     if matrix.ndim == 1:
         raise NotImplementedError(
-            "matmul of two 1D arrays is one number, which mu.Array does not hold; "
-            "use np.dot(matrix, x.realize())"
+            "matmul of two 1D arrays is a sum over the array, which mu does not "
+            "compute yet; use np.dot(matrix, x.realize())"
         )
     if matrix.shape[1] != array.shape[0]:
         raise ValueError(

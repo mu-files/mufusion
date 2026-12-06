@@ -123,9 +123,10 @@ class ArrayMeta:
     # One of ``SUPPORTED_DTYPES``. Any value ``supported_dtype`` accepts is
     # converted on construction.
     dtype: np.dtype
-    # The NumPy shape: ``(N,)``, ``(H, W)``, three axes, or a stack of
-    # frames on axis 0 and three axes per frame, ``(N, H, W, C)``. A mono
-    # array can be ``(H, W)`` or ``(H, W, 1)``.
+    # The NumPy shape: ``()``, ``(N,)``, ``(H, W)``, three axes, or a stack
+    # of frames on axis 0 and three axes per frame, ``(N, H, W, C)``. A mono
+    # array can be ``(H, W)`` or ``(H, W, 1)``. A zero-dimensional array
+    # holds one sample, which the engine reads as one pixel of one channel.
     shape: Tuple[int, ...]
     # Buffer top-left in the shared canvas coordinate system, as (row, col).
     origin: Tuple[int, int] = (0, 0)
@@ -158,8 +159,11 @@ class ArrayMeta:
     def __post_init__(self) -> None:
         object.__setattr__(self, "dtype", supported_dtype(self.dtype))
         shape = tuple(int(v) for v in self.shape)
-        if not 1 <= len(shape) <= 4:
-            raise ValueError("array must be (N,), (H,W), 3 axes, or 4 axes")
+        if len(shape) > 4:
+            raise NotImplementedError(
+                f"shape {shape} has {len(shape)} axes; an array has at most 4 "
+                "(N, H, W, C)"
+            )
         object.__setattr__(self, "shape", shape)
         if len(shape) >= 3:
             ndim = len(shape)
@@ -179,7 +183,7 @@ class ArrayMeta:
             raise ValueError(
                 f"shape {shape} has no channel axis, got channel_axis={self.channel_axis}"
             )
-        if min(shape) < 0:
+        if any(size < 0 for size in shape):
             raise ValueError(f"negative dimensions are not allowed, got {shape}")
         # An omitted canvas is this array at the origin. A canvas the caller
         # passed stays as they passed it.
@@ -213,13 +217,16 @@ class ArrayMeta:
 
     @property
     def height(self) -> int:
-        """Rows in the buffer. A 1D array is one row."""
-        return 1 if self.is_1d else self.shape[self.spatial_axes[0]]
+        """Rows in the buffer. A 1D or zero-dimensional array is one row."""
+        return 1 if self.ndim <= 1 else self.shape[self.spatial_axes[0]]
 
     @property
     def width(self) -> int:
-        """Columns in the buffer. A 1D array's length is its width."""
-        return self.shape[0] if self.is_1d else self.shape[self.spatial_axes[1]]
+        """Columns in the buffer. A 1D array's length is its width, and a
+        zero-dimensional array is one column."""
+        if self.ndim <= 1:
+            return self.shape[0] if self.ndim else 1
+        return self.shape[self.spatial_axes[1]]
 
     @property
     def channels(self) -> int:
@@ -247,9 +254,12 @@ class ArrayMeta:
     def buffer_shape(self) -> Tuple[int, ...]:
         """The shape of the buffer the engine reads and writes.
 
-        It equals ``shape`` except for a 1D array, whose buffer is ``(1, N)``.
+        It equals ``shape`` except for a 1D array, whose buffer is ``(1, N)``,
+        and a zero-dimensional one, whose buffer is ``(1, 1)``.
         """
-        return (1, self.shape[0]) if self.is_1d else self.shape
+        if self.ndim <= 1:
+            return (1, self.width)
+        return self.shape
 
     def copy(self, **changes: Any) -> "ArrayMeta":
         return replace(self, **changes)
@@ -272,8 +282,8 @@ class ArrayMeta:
         always needs a channel axis. A 3- or 4-axis result of this array's
         rank keeps its channel axis; otherwise the channels are last.
         ``frames`` is the size of axis 0 of a 4-axis result. A 1D result
-        must be one row and one channel. ``changes`` sets other fields, as
-        in ``copy``.
+        must be one row and one channel, and a zero-dimensional result one
+        sample. ``changes`` sets other fields, as in ``copy``.
         """
         height = self.height if height is None else height
         width = self.width if width is None else width
@@ -283,13 +293,20 @@ class ArrayMeta:
         if channels > 1 and ndim == 2:
             ndim = 3
         channel_axis = None
-        if ndim == 1:
+        if ndim == 0:
+            if height != 1 or width != 1 or channels != 1:
+                raise ValueError(
+                    "a zero-dimensional array has one sample; got "
+                    f"height={height}, width={width}, channels={channels}"
+                )
+            shape: Tuple[int, ...] = ()
+        elif ndim == 1:
             if height != 1 or channels != 1:
                 raise ValueError(
                     "a 1D array has one row and one channel; got "
                     f"height={height}, channels={channels}"
                 )
-            shape: Tuple[int, ...] = (width,)
+            shape = (width,)
         elif ndim == 2:
             shape = (height, width)
         else:
@@ -355,7 +372,7 @@ def _as_shape(shape: Any, size: Optional[int] = None) -> Tuple[int, ...]:
 def _meta_from_shape(
     shape: Tuple[int, ...], dtype: DTypeLike, channel_axis: Optional[int] = None
 ) -> ArrayMeta:
-    """Build whole-canvas meta for ``(N,)``, ``(H, W)``, or 3 axes.
+    """Build whole-canvas meta for ``()``, ``(N,)``, ``(H, W)``, 3 axes or 4.
 
     ``channel_axis`` is as in ``ArrayMeta``: ``None`` on 3 axes means 2.
     """

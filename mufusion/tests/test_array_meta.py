@@ -72,10 +72,16 @@ def test_rejects_a_negative_axis():
         _meta((2, -1))
 
 
-@pytest.mark.parametrize("shape", [(), (2, 2, 2, 2, 2)])
-def test_rejects_a_rank_outside_one_to_four(shape):
-    with pytest.raises(ValueError, match=r"\(N,\), \(H,W\), 3 axes, or 4 axes"):
-        _meta(shape)
+def test_holds_zero_axes_as_one_pixel_of_one_channel():
+    meta = _meta(())
+    assert (meta.shape, meta.ndim, meta.size) == ((), 0, 1)
+    assert (meta.height, meta.width, meta.channels, meta.frames) == (1, 1, 1, 1)
+    assert meta.buffer_shape == (1, 1)
+
+
+def test_more_than_four_axes_is_not_implemented():
+    with pytest.raises(NotImplementedError, match="at most 4"):
+        _meta((2, 2, 2, 2, 2))
 
 
 def test_with_size_keeps_the_rank():

@@ -293,7 +293,10 @@ def meshgrid(
         raise ValueError(f"meshgrid indexing must be 'xy' or 'ij', got {indexing!r}")
     if len(xi) != 2:
         raise ValueError(f"meshgrid takes two 1D arrays, got {len(xi)}")
+    # A zero-dimensional input is one coordinate, as NumPy's meshgrid
+    # flattens it.
     x, y = (Array(vector) for vector in xi)
+    x, y = (vector.reshape(1) if vector.ndim == 0 else vector for vector in (x, y))
     for name, vector in (("x", x), ("y", y)):
         if len(vector.shape) != 1:
             raise ValueError(f"meshgrid {name} must be 1D, got shape {vector.shape}")

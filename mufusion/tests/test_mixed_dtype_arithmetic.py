@@ -321,7 +321,9 @@ def test_an_integer_value_per_channel_matches_numpy(
 
 _MU_DTYPES = {np.dtype(dtype) for dtype in _DTYPES}
 # Every kind of operand beside an array: Python numbers, a NumPy scalar of
-# each dtype, zero-dimensional arrays, lists, ndarrays, and an mu.Array.
+# each dtype, zero-dimensional arrays, lists, ndarrays, an mu.Array, and a
+# zero-dimensional mu.Array of each dtype, which promotes as NumPy's
+# zero-dimensional array of its dtype does.
 _OPERANDS = {
     "python bool": True,
     "np.bool": np.bool_(True),
@@ -348,6 +350,10 @@ _OPERANDS = {
     "uint8 frames ndarray": _values((2, 5, 70, 3), np.uint8, 1),
     **{
         f"{np.dtype(dtype).name} mu.Array": _values((5, 70, 3), dtype, 1)
+        for dtype in _DTYPES
+    },
+    **{
+        f"0-d {np.dtype(dtype).name} mu.Array": _values((), dtype, 3)
         for dtype in _DTYPES
     },
 }
@@ -523,7 +529,8 @@ def test_a_function_without_a_scalar_op_with_any_operand_matches_numpy(
 
 @pytest.mark.parametrize("name", ("hypot", "arctan2", "power", "remainder", "fmod"))
 def test_a_function_of_two_scalars_is_not_implemented(name):
-    """NumPy gives a zero-dimensional array, which mu.Array does not hold."""
+    """Neither operand is an array for mu to compute on; NumPy gives a
+    scalar."""
     with pytest.raises(NotImplementedError, match="two scalars"):
         getattr(mu, name)(3.0, 2.0)
 

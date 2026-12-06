@@ -11,7 +11,13 @@ from typing import Any
 import numpy as np
 from numpy.typing import DTypeLike
 
-from .._array import ArithmeticOperand, Array, ArrayLike, _constant_operands
+from .._array import (
+    ArithmeticOperand,
+    Array,
+    ArrayLike,
+    _constant_operands,
+    _values_only,
+)
 from .._engines import ops as catalog
 from .._engines.build import emit
 from .._engines.ops import CatalogOp
@@ -42,7 +48,7 @@ def _arithmetic_function(
     is an Array. A constant first is the scalar op's ``reverse`` when the
     op has one; the other ops are commutative. Two scalars raise
     ``NotImplementedError``, after NumPy's own error where it raises one,
-    since NumPy gives a zero-dimensional array."""
+    since neither is an array for mu to compute on."""
     name = array_op.meta.name
     _constant_operands(name, x1, x2)
     if isinstance(x1, Array):
@@ -53,8 +59,9 @@ def _arithmetic_function(
     if np.ndim(x1) == np.ndim(x2) == 0:
         _numpy_result_dtype(name, x1, x2)
         raise NotImplementedError(
-            f"{name} of two scalars is a zero-dimensional array, which mu.Array "
-            f"does not hold; call np.{name}"
+            f"{name} of two scalars has no array to compute on; call np.{name}, "
+            "or make one operand a zero-dimensional mu.Array, such as "
+            "mu.Array(np.float32(2.5))"
         )
     return Array(x1)._scalar_op(scalar_op, array_op, x2, dtype=dtype)
 
@@ -578,6 +585,7 @@ def round(x: ArrayLike, decimals: int = 0) -> "Array":
     NumPy's does. An integer array with a non-negative ``decimals`` is
     returned as it is, with no node.
     """
+    _values_only(decimals, "mu.round's decimals")
     decimals = operator.index(decimals)
     if not isinstance(x, Array):
         x = Array(x)

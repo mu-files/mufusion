@@ -357,6 +357,9 @@ def test_index_with_an_open_mesh_is_one_take_node():
     np.testing.assert_array_equal(got._node.attrs["col_indices"], [6, 1, 1])
 
 
-def test_index_of_every_axis_with_an_int_raises():
-    with pytest.raises(NotImplementedError, match="scalar"):
-        _index(mu, mu.Array(_image((4, 5), np.float32)), (1, 2))
+def test_index_of_every_axis_with_an_int_is_zero_dimensional():
+    values = _image((4, 5), np.float32)
+    got = _index(mu, mu.Array(values), (1, 2))
+    want = _index(np, values, (1, 2))
+    assert got.shape == np.shape(want) == ()
+    assert got.realize() == want

@@ -25,7 +25,10 @@ out = y.realize()  # a NumPy array
   accepts gives NumPy's result or raises `NotImplementedError`.
 - `mu.Array` is a handle, not a NumPy array. `.realize()` and
   `np.asarray(x)` return NumPy arrays, so NumPy and OpenCV stay one call
-  away.
+  away. They are the only calls that compute: `float(x)`, `bool(x)` and
+  an `if` on an array raise `NotImplementedError` naming
+  `float(x.realize())` or `bool(x.realize())`. Where NumPy gives a scalar,
+  as `x[0, 0, 0]`, mu gives a zero-dimensional `mu.Array`.
 - Supports uint8, uint16, float16, and float32 operations. uint8 and
   uint16 arithmetic saturates where NumPy wraps.
 - The only dependency is NumPy. The native engine ships in the wheel.

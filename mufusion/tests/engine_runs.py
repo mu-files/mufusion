@@ -5,7 +5,8 @@
 both the mufusion and the muraw test suites use from their ``conftest.py``.
 
 The engine runs only when the caller asks for values: through
-``realize``, ``bool(a)``, ``x in a`` or ``np.asarray(a)``. A function such
+``realize`` or ``np.asarray(a)``. A conversion such as ``bool(a)`` or
+``float(a)`` raises ``NotImplementedError`` rather than run it. A function such
 as ``mu.take`` that converted an argument with ``np.asarray`` would run the
 graph that computes the argument as the call builds its node. The fixture
 fails a test in which that happened, naming the function.
@@ -24,11 +25,8 @@ from mufusion._engines import graph
 _PACKAGE = str(Path(mufusion.__file__).parent) + os.sep
 
 # The methods through which code outside mufusion asks for an array's
-# values: realize, and the conversions bool(a), x in a and np.asarray(a).
-_ASKS_FOR_VALUES = {
-    Array.__dict__[name].__code__
-    for name in ("realize", "__bool__", "__contains__", "__array__")
-}
+# values: realize, and np.asarray(a) through __array__.
+_ASKS_FOR_VALUES = {Array.__dict__[name].__code__ for name in ("realize", "__array__")}
 
 
 def _in_mufusion(frame) -> bool:
@@ -74,7 +72,7 @@ def internal_engine_runs(monkeypatch):
     yield runs
     if runs:
         pytest.fail(
-            "mufusion's own code ran the engine, where only realize and the "
-            "conversions the caller writes may: " + "; ".join(runs),
+            "mufusion's own code ran the engine, where only realize and "
+            "np.asarray may: " + "; ".join(runs),
             pytrace=False,
         )

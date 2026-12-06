@@ -137,16 +137,22 @@ def tile(array: ArrayLike, reps: Any) -> "Array":
 
     A negative count raises ``ValueError``. ``reps`` longer than the rank
     raises too, except 3 counts on a 1D array: NumPy promotes ``(N,)``
-    to ``(1, 1, N)``, so the length becomes the channel count.
+    to ``(1, 1, N)``, so the length becomes the channel count. A
+    zero-dimensional array becomes one axis of length 1 for each count,
+    as NumPy promotes it, and no counts give the array itself.
     """
     _values_only(reps, "mu.tile's reps")
     array = Array(array)
-    is_1d = array.meta.is_1d
     if isinstance(reps, (str, bytes)):
         raise TypeError(f"tile reps must be an int or a sequence of ints, got {reps!r}")
     if np.iterable(reps):
         reps = tuple(reps)
     reps_count = len(reps) if isinstance(reps, tuple) else 1
+    if array.meta.ndim == 0:
+        if reps_count == 0:
+            return array
+        array = _reshape_layout(array, (1,) * reps_count)
+    is_1d = array.meta.is_1d
     if is_1d and reps_count == 3:
         # NumPy promotes (N,) to (1, 1, N), so the length becomes channels.
         array = _reshape_layout(array, (1, 1, array.shape[0]))
@@ -312,7 +318,11 @@ def repeat(a: ArrayLike, repeats: Any, axis: Optional[int] = None) -> "Array":
     or a count per element, and a count may be 0.
     """
     _values_only(repeats, "mu.repeat's repeats")
+    _values_only(axis, "mu.repeat's axis")
     a = Array(a)
+    if a.meta.ndim == 0:
+        # NumPy repeats a zero-dimensional array as one of shape (1,).
+        a = reshape(a, 1)
     if axis is None:
         a = reshape(a, -1)
         axis = 0
@@ -353,7 +363,11 @@ def take(
     drops the axis, or a 1-D sequence of ints; an index array with more
     axes raises ``NotImplementedError``.
     """
+    _values_only(axis, "mu.take's axis")
     a = Array(a)
+    if a.meta.ndim == 0:
+        # NumPy takes from a zero-dimensional array as from one of shape (1,).
+        a = reshape(a, 1)
     if axis is None:
         a = reshape(a, -1)
         axis = 0

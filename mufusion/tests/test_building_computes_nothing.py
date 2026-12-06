@@ -1,6 +1,7 @@
-"""Building a call computes nothing. Only ``realize()`` computes, and the
-conversions the caller writes: ``bool(a)``, ``x in a`` and NumPy's
-``np.asarray(a)``, each of which needs the values now.
+"""Building a call computes nothing. Only ``realize()`` computes, and
+NumPy's ``np.asarray(a)``. A conversion to a Python value, such as
+``bool(a)``, ``x in a``, ``float(a)`` or ``a.item()``, raises
+``NotImplementedError`` naming the same call on ``a.realize()``.
 
 A parameter mu reads as values when it builds a node, such as a table, a
 count, a shape, an index or a constant operand, takes numbers, lists and
@@ -28,19 +29,19 @@ import pytest
 
 import mufusion as mu
 from mufusion._array import Array
-from mufusion._engines import graph
 
 
 def _computed(values) -> Array:
     """``values`` as an array the graph computes: the maximum of an array
     and itself, which has its values. A Python float is float32, and a
-    Python int is uint16, as mu holds neither float64 nor int64."""
+    Python int is uint16, as mu holds neither float64 nor int64. A scalar
+    is a zero-dimensional array."""
     values = np.asarray(values)
     if values.dtype == np.float64:
         values = values.astype(np.float32)
     elif values.dtype == np.int64:
         values = values.astype(np.uint16 if values.min() >= 0 else np.float32)
-    source = mu.Array(values.reshape(1) if values.ndim == 0 else values)
+    source = mu.Array(values)
     out = mu.maximum(source, source)
     assert out._node is not None
     return out
@@ -152,6 +153,7 @@ _METHOD_CALLS = {
     "composite": ((((1, 2), _PATCH),), {}),
     "convert_type": ((np.float32,), {"src_bits": 12, "clip_max": 0.5}),
     "crop": ((), {"left": 1, "top": 2, "width": 4, "height": 3}),
+    "item": ((0,), {}),
     "repeat": ((2, 0), {}),
     "reshape": (((10, 24),), {}),
     "squeeze": ((), {}),
@@ -162,7 +164,9 @@ _METHOD_CALLS = {
 }
 
 # Methods that compute by design.
-_COMPUTES = {"realize": "it is the call that computes"}
+_COMPUTES = {
+    "realize": "it is the call that computes",
+}
 
 
 def _is_bound_catalog_op(function) -> bool:
@@ -489,32 +493,36 @@ def test_an_array_where_values_go_is_refused_by_name(call, name):
     assert str(error.value).startswith(name), str(error.value)
 
 
-def test_the_conversions_compute_as_asked(realized):
-    """``bool``, ``in`` and ``np.asarray`` give values now, so they
-    realize."""
-    assert bool(_computed(np.ones((1, 1), np.float32)))
-    assert (0.5 in _computed(np.zeros((8, 10), np.float32))) is False
+def _conversions():
+    """The conversions to a Python value a caller writes, each of an array
+    of one sample, by name."""
+    return {
+        "bool": bool,
+        "if": lambda array: 1 if array else 0,
+        "float": float,
+        "int": int,
+        "complex": complex,
+        "operator.index": operator.index,
+        "item": lambda array: array.item(),
+        "format": lambda array: format(array, ".3f"),
+        "in": lambda array: 0.5 in array,
+    }
+
+
+@pytest.mark.parametrize("how", _conversions())
+def test_a_conversion_names_realize_and_computes_nothing(realized, how):
+    """A conversion to a Python value would compute the array, so it
+    raises ``NotImplementedError`` naming the call on ``realize()``."""
+    dtype = np.uint8 if how == "operator.index" else np.float32
+    with pytest.raises(NotImplementedError, match=r"realize\(\)"):
+        _conversions()[how](_computed(np.ones((), dtype)))
+    assert realized == []
+
+
+def test_asarray_computes_as_asked(realized):
+    """``np.asarray`` hands the array to NumPy, so it realizes."""
     np.asarray(_computed(np.zeros((8, 10), np.float32)))
-    assert len(realized) == 3
-
-
-def test_in_keeps_the_array_s_pixels(monkeypatch):
-    """``x in a`` realizes ``a`` itself, as ``np.asarray(a)`` does, so a
-    realize of ``a`` after it runs no graph."""
-    runs = []
-    run_op_arrays = graph._run_op_arrays
-
-    def counted(*args, **kwargs):
-        runs.append(args)
-        return run_op_arrays(*args, **kwargs)
-
-    monkeypatch.setattr(graph, "_run_op_arrays", counted)
-    array = _computed(np.zeros((8, 10), np.float32))
-    assert (0.5 in array) is False
-    assert runs
-    ran_for_in = len(runs)
-    array.realize()
-    assert len(runs) == ran_for_in
+    assert len(realized) == 1
 
 
 def test_a_run_mufusion_s_code_starts_is_recorded(internal_engine_runs):

@@ -7,7 +7,11 @@ raises the same exception type. Assigning to each key raises
 exception where NumPy rejects the key or the value. Keys are drawn
 from a fixed seed: slices with steps, ints, negative and out-of-range
 indices, lists, int arrays, boolean masks, ``None``, ``...`` and
-``np.ix_`` meshes, on every layout ``mu`` holds.
+``np.ix_`` meshes, on every layout ``mu`` holds. A key of an int for every
+axis gives a zero-dimensional array where NumPy gives a scalar of the same
+dtype and value, and a zero-dimensional source takes the keys NumPy
+accepts for one, ``()``, ``...``, ``None`` and a bool, and raises NumPy's
+error for the rest.
 """
 
 from __future__ import annotations
@@ -29,6 +33,7 @@ LAYOUTS = {
     "chw_no_columns": ((3, 4, 0), 0),
     "stack_no_frames": ((0, 4, 5, 3), 3),
     "1d_empty": ((0,), None),
+    "0d": ((), None),
 }
 CASES_PER_LAYOUT = 400
 
@@ -76,10 +81,23 @@ def _item(rng, size):
     return slice(None)
 
 
+# Items a key of a zero-dimensional array may end with: NumPy takes a
+# bool, which gives one axis, and raises IndexError for an index.
+_ZERO_DIM_ITEMS = (True, False, np.True_, 0, -1, [0], [True], np.zeros(0, np.intp))
+
+
 def _key(rng, shape):
     """One key for an array of ``shape``."""
     ndim = len(shape)
+    if ndim and rng.random() < 0.1:
+        # An int for every axis, which selects one sample.
+        items = [int(rng.integers(-size, size)) if size else 0 for size in shape]
+        if rng.random() < 0.3:
+            items.insert(int(rng.integers(0, ndim + 1)), None)
+        return tuple(items)
     items = [_item(rng, size) for size in shape]
+    if not ndim and rng.random() < 0.4:
+        items.append(_ZERO_DIM_ITEMS[rng.integers(len(_ZERO_DIM_ITEMS))])
     if ndim >= 2 and rng.random() < 0.2:
         count = int(rng.integers(2, ndim + 1))
         first = int(rng.integers(0, ndim - count + 1))

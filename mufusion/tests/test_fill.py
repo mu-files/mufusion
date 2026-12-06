@@ -111,8 +111,8 @@ def test_zeros_minus_one_runs():
     np.testing.assert_array_equal(t.realize(), np.full((2, 2), -1.0, dtype=np.float32))
 
 
-def test_zeros_rejects_bad_rank():
-    with pytest.raises(ValueError, match=r"\(H,W\)"):
+def test_zeros_of_more_than_four_axes_is_not_implemented():
+    with pytest.raises(NotImplementedError, match="at most 4"):
         mu.zeros((2, 2, 2, 2, 2))
 
 

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import operator
 from math import prod
-from typing import Any, NoReturn, Optional, Sequence, Tuple
+from typing import Any, Iterator, NoReturn, Optional, Sequence, Tuple
 
 import numpy as np
 from numpy.lib.stride_tricks import as_strided
@@ -80,6 +80,16 @@ def _array_values_error(name: str) -> NotImplementedError:
     return NotImplementedError(
         f"{name} takes values, such as a number, a list or an ndarray, not a "
         "mu.Array; convert the array with np.asarray"
+    )
+
+
+def _realize_first_error(call: str, instead: str) -> NotImplementedError:
+    """The error for ``call``, a conversion of an Array to a Python value,
+    which would compute the array. mu computes only when the caller asks,
+    with ``realize()``; ``instead`` is the same call on its result."""
+    return NotImplementedError(
+        f"{call} would compute a mu.Array, which mu does only in realize(); "
+        f"use {instead}"
     )
 
 
@@ -174,19 +184,36 @@ def _reshape_layout(
     The same shape is ``array`` itself. An array that has its pixels, a
     source or a realized one, is reshaped on the host, as ``np.reshape``.
     A lazy array gets a ``reshape`` node; the engine reads the producer's
-    buffer as the new shape without a copy.
+    buffer as the new shape without a copy. A reshape of a lazy reshape
+    reads that reshape's input instead, where the result's meta is the
+    same either way, so a chain of them, as indexing every axis of an
+    array builds, is one node, or none where the result is that input. A
+    reshape that leaves the engine's desc of the buffer as it was, such as
+    ``(1, N)`` to ``(N,)`` or ``(1, 1)`` to ``()``, is the same node
+    presented with the new meta.
     """
     from types import MappingProxyType
 
     if tuple(shape) == array.shape:
         return array
     meta = reshaped_meta(array.meta, shape, channel_axis)
+    while (
+        array._data is None
+        and array._node is not None
+        and array._node.op is Op.reshape
+        and reshaped_meta(array._node.inputs[0].meta, shape, channel_axis) == meta
+    ):
+        array = array._node.inputs[0]
+    if array.meta == meta:
+        return array
     if array._data is not None:
         out = object.__new__(Array)
         out._meta = meta
         out._data = np.reshape(array._data, meta.buffer_shape)
         out._node = None
         return out
+    if meta.wire_desc == array.meta.wire_desc:
+        return _with_meta(array, meta)
     shape_attr = np.asarray(meta.buffer_shape, dtype=np.int32)
     return Array(
         _meta=meta,
@@ -210,6 +237,24 @@ class Array:
     and binds the name ``x`` to it, so another name for the old array keeps
     its values, where in NumPy it sees the change. Item assignment,
     ``x[key] = value``, raises ``NotImplementedError``.
+
+    mu computes only when the caller asks for values: with ``realize()``,
+    or by handing the array to NumPy, as ``np.asarray(x)`` does. A
+    conversion to a Python value, which would compute the array, raises
+    ``NotImplementedError`` naming the same call on ``x.realize()``:
+    ``float(x)``, ``int(x)``, ``complex(x)``, ``bool(x)``, an ``if`` or a
+    ``while`` on ``x``, ``operator.index(x)``, ``x.item()``,
+    ``format(x, spec)`` and ``value in x``. So ``if y[0, 0, 0] > 0:`` is
+    written ``if y[0, 0, 0].realize() > 0:``, which shows where the graph
+    runs. Where NumPy refuses the conversion for the array's shape or
+    dtype, mu raises NumPy's error.
+
+    A zero-dimensional Array, of shape ``()``, holds one sample. mu gives
+    one where NumPy gives a scalar: from indexing every axis with an int,
+    ``x[i, j, k]``, and from an op whose array operands are all
+    zero-dimensional. Its dtype and value are those of NumPy's scalar, and
+    as an operand it promotes as an array of its dtype, as a NumPy scalar
+    does.
     """
 
     __slots__ = ("_meta", "_data", "_node")
@@ -257,7 +302,8 @@ class Array:
         is ignored for fewer axes.
 
         ``_meta`` with ``data`` stores that meta on this array. The buffer
-        is the meta's own: a 1D meta accepts ``(N,)`` or ``(1, N)``.
+        is the meta's own: a 1D meta accepts ``(N,)`` or ``(1, N)``, and a
+        zero-dimensional one ``()`` or ``(1, 1)``.
         """
         if isinstance(data, Array):
             return
@@ -272,7 +318,7 @@ class Array:
                 )
             arr = np.asarray(data)
             if tuple(arr.shape) != _meta.buffer_shape:
-                if not (_meta.is_1d and tuple(arr.shape) == _meta.shape):
+                if not (_meta.ndim <= 1 and tuple(arr.shape) == _meta.shape):
                     raise ValueError(
                         f"buffer shape {tuple(arr.shape)} does not match "
                         f"{_meta.buffer_shape}"
@@ -305,10 +351,11 @@ class Array:
                     origin=(row, col),
                     canvas=(col, row, meta.width, meta.height),
                 )
-            # A 1D (N,) ndarray is bound as one row. Adding a leading axis of
-            # length 1 is always a view, so this never copies. Other arrays
-            # are not reshaped, because sealing must mark the caller's array.
-            if meta.is_1d:
+            # A 1D (N,) ndarray is bound as one row, and a zero-dimensional
+            # one as one row of one column. Adding leading axes of length 1
+            # is always a view, so this never copies. Other arrays are not
+            # reshaped, because sealing must mark the caller's array.
+            if meta.ndim <= 1:
                 arr = arr.reshape(meta.buffer_shape)
             engine = get_default_engine()
             if not engine.is_bindable(arr, meta.channel_axis):
@@ -369,18 +416,91 @@ class Array:
         # the class has costs nothing more.
         raise _missing_name(name, module=False)
 
-    def __len__(self) -> int:
-        """The length of the first axis, as ``len`` of an ndarray."""
-        return self.shape[0]
+    def _shape_stand_in(self) -> np.ndarray:
+        """An ndarray of this array's shape and dtype that holds one
+        sample, for NumPy to raise its own error for a call it rejects by
+        the shape or the dtype alone."""
+        return np.broadcast_to(np.zeros((), self.dtype), self.shape)
 
-    def __bool__(self) -> bool:
-        """The truth of the one sample, as NumPy's; more samples, or none,
-        raise NumPy's ``ValueError``. One sample is realized."""
-        if self._meta.size != 1:
-            # A stand-in of this shape that holds one byte, so the error is
-            # NumPy's own.
-            return bool(np.broadcast_to(np.zeros((), bool), self.shape))
-        return bool(self.realize())
+    def __len__(self) -> int:
+        """The length of the first axis, as ``len`` of an ndarray. A
+        zero-dimensional array raises NumPy's ``TypeError``."""
+        return len(self._shape_stand_in())
+
+    def __iter__(self) -> Iterator["Array"]:
+        """Each index of the first axis, ``self[0]``, ``self[1]``, …, as
+        iterating an ndarray gives. A zero-dimensional array raises
+        NumPy's ``TypeError``."""
+        if self.ndim == 0:
+            iter(self._shape_stand_in())
+        return (self[index] for index in range(self.shape[0]))
+
+    # A conversion to a Python value, which NumPy gives from the samples,
+    # raises NotImplementedError naming the same call on realize()'s
+    # result, so that the caller sees where the graph runs. It first calls
+    # the conversion on a stand-in of this shape and dtype, so a call NumPy
+    # refuses raises NumPy's own error.
+
+    def __float__(self) -> NoReturn:
+        """Raises ``NotImplementedError`` naming ``float(x.realize())``. A
+        shape other than ``()`` raises NumPy's ``TypeError``."""
+        float(self._shape_stand_in())
+        raise _realize_first_error("float(x)", "float(x.realize())")
+
+    def __int__(self) -> NoReturn:
+        """Raises ``NotImplementedError`` naming ``int(x.realize())``. A
+        shape other than ``()`` raises NumPy's ``TypeError``."""
+        int(self._shape_stand_in())
+        raise _realize_first_error("int(x)", "int(x.realize())")
+
+    def __complex__(self) -> NoReturn:
+        """Raises ``NotImplementedError`` naming ``complex(x.realize())``.
+        A shape other than ``()`` raises NumPy's ``TypeError``."""
+        complex(self._shape_stand_in())
+        raise _realize_first_error("complex(x)", "complex(x.realize())")
+
+    def __index__(self) -> NoReturn:
+        """Raises ``NotImplementedError`` naming
+        ``operator.index(x.realize())``, for the array as an index or a
+        count. A float dtype, or a shape other than ``()``, raises NumPy's
+        ``TypeError``."""
+        operator.index(self._shape_stand_in())
+        raise _realize_first_error(
+            "operator.index(x), as an index or a count takes it,",
+            "operator.index(x.realize())",
+        )
+
+    def item(self, *args: Any) -> NoReturn:
+        """Raises ``NotImplementedError`` naming ``x.realize().item()``.
+        Arguments ``ndarray.item`` refuses for this shape raise NumPy's
+        error."""
+        for arg in args:
+            _values_only(arg, "an index of item")
+        self._shape_stand_in().item(*args)
+        shown = ", ".join(repr(arg) for arg in args)
+        raise _realize_first_error(f"x.item({shown})", f"x.realize().item({shown})")
+
+    def __format__(self, format_spec: str) -> str:
+        """An empty ``format_spec`` gives ``str`` of the handle, as for any
+        object. Any other raises ``NotImplementedError`` naming
+        ``format(x.realize(), format_spec)``, and a spec NumPy refuses for
+        this shape raises NumPy's error."""
+        if not format_spec:
+            return str(self)
+        format(self._shape_stand_in(), format_spec)
+        raise _realize_first_error(
+            f"format(x, {format_spec!r})", f"format(x.realize(), {format_spec!r})"
+        )
+
+    def __bool__(self) -> NoReturn:
+        """Raises ``NotImplementedError`` naming ``bool(x.realize())``, for
+        ``bool(x)`` and for an ``if`` or a ``while`` on ``x``. More samples
+        than one raise NumPy's ``ValueError``. Without this method Python
+        would take the truth from ``__len__``."""
+        bool(self._shape_stand_in())
+        raise _realize_first_error(
+            "bool(x), or an if or a while on x,", "bool(x.realize())"
+        )
 
     def __eq__(self, other: Any) -> "Array":  # type: ignore[override]
         return _compare(catalog.equal, operator.eq, self, other)
@@ -400,11 +520,26 @@ class Array:
     def __ge__(self, other: Any) -> "Array":
         return _compare(catalog.greater_equal, operator.ge, self, other)
 
-    def __contains__(self, value: Any) -> bool:
-        """Whether any sample equals ``value``, as NumPy's ``in``. The array
-        is realized, and keeps its pixels as it does for ``np.asarray``, so a
-        realize after ``in`` computes nothing; NumPy compares the samples."""
-        return value in self.realize()
+    def __contains__(self, value: Any) -> NoReturn:
+        """Raises ``NotImplementedError`` naming ``value in x.realize()``,
+        since ``in`` compares the samples. A value whose shape does not
+        broadcast with this array's raises NumPy's ``ValueError``. Without
+        this method Python would compare each ``x[i]`` with ``value``."""
+        if isinstance(value, Array):
+            shape, value = value.shape, np.zeros((1,) * value.ndim, value.dtype)
+        else:
+            _values_only(value, "the value of in")
+            shape = np.shape(value)
+        # NumPy's in compares with ==. Its error for shapes that do not
+        # broadcast comes from broadcast_shapes, and its error for a value it
+        # cannot compare with this dtype, such as 2**70 with bool, from a
+        # compare with one sample, so no sample of the array is compared.
+        # That compare's warnings, such as an overflow casting 1e300 to
+        # float16, are not the caller's, since no sample is compared.
+        np.broadcast_shapes(self.shape, shape)
+        with np.errstate(all="ignore"):
+            value in np.zeros((1,) * self.ndim, self.dtype)
+        raise _realize_first_error("value in x", "value in x.realize()")
 
     def _scalar_op(
         self,
@@ -715,6 +850,10 @@ class Array:
         A ``None`` in ``region`` adds an axis of length 1, as in NumPy.
         """
         if region is None:
+            if self._meta.ndim == 0:
+                raise TypeError(
+                    "a zero-dimensional array has no rows or columns to view"
+                )
             if self._meta.is_1d:
                 raise TypeError(
                     "a 1D array is viewed with a slice, not left, top, width, height"
@@ -729,6 +868,14 @@ class Array:
             # and dtypes, which the stand-ins have.
             self._indexed_shape(stand_ins)
             raise _array_values_error("an index")
+        if self._meta.ndim == 0:
+            # Every key of a zero-dimensional array selects its one sample
+            # or none: (), ..., None or a bool. NumPy indexes a stand-in, so
+            # it raises its own error for any other key.
+            shape = np.broadcast_to(np.zeros((), bool), ())[region].shape
+            if prod(shape) == 0:
+                return _empty_with_shape(self, shape)
+            return _reshape_layout(self, shape)
         if self._meta.size == 0:
             return self._empty_view(region)
         try:
@@ -797,11 +944,6 @@ class Array:
             if isinstance(item, slice) or np.ndim(item) > 0
         ]
         shape = [size for size, axis in zip(shape, kept) if axis not in squeezed]
-        if not shape and not new_axes:
-            raise NotImplementedError(
-                "indexing every axis with an int gives a scalar, which mu.Array does "
-                "not hold; slice one axis instead, for example a[i, j : j + 1]"
-            )
         for position in new_axes:
             shape.insert(position, 1)
         return _reshape_layout(viewed, tuple(shape))
@@ -855,7 +997,9 @@ class Array:
         return composite(self, *placements)
 
     def __getitem__(self, key: Any) -> "Array":
-        """NumPy spatial slice: a hard crop of this array."""
+        """NumPy's indexing: a hard crop of this array. An int for every
+        axis gives a zero-dimensional array, where NumPy gives a scalar;
+        ``x[i, j, k].realize().item()`` gives the number."""
         if key is None:
             # crop reads region=None as "no region given".
             key = (None,)
@@ -981,6 +1125,9 @@ class Array:
             and clip_max is None
         ):
             return self
+        _values_only(src_bits, "Array.convert_type's src_bits")
+        _values_only(dst_bits, "Array.convert_type's dst_bits")
+        _values_only(clip_max, "Array.convert_type's clip_max")
         attrs: dict[str, Any] = {"dest_dtype": dest.name}
         if src_bits is not None:
             attrs["src_bits"] = int(src_bits)

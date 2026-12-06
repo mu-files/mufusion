@@ -11,7 +11,7 @@ from typing import Any, Callable, Optional, Sequence, Tuple
 import numpy as np
 from numpy.lib.array_utils import normalize_axis_index
 
-from .._array import Array, ArrayLike, _empty_with_shape
+from .._array import Array, ArrayLike, _empty_with_shape, _values_only
 from .._engines import ops as catalog
 from .._engines.build import emit
 from .._indexing import _index_array, _is_int_index
@@ -181,6 +181,7 @@ def composite(base: ArrayLike, *placements: tuple) -> "Array":
                 cols = list(range(left, left + source.meta.width))
             add_entry("by_row_col", rows + cols)
         if channels:
+            _values_only(channels[0], "mu.composite's channels")
             dest_channels = [operator.index(channel) for channel in channels[0]]
             if base.meta.channel_axis is not None:
                 # NumPy's own IndexError for a channel the base does not have.
@@ -303,6 +304,7 @@ def concatenate(arrays: Sequence[ArrayLike], axis: int = 0) -> "Array":
     The dtype is NumPy's promotion. uint8 ``255`` joined with float32 is
     ``255.0``.
     """
+    _values_only(axis, "mu.concatenate's axis")
     images = _image_sequence("concatenate", arrays)
     if all(image.meta.size == 0 for image in images):
         return _empty_join(
@@ -314,6 +316,9 @@ def concatenate(arrays: Sequence[ArrayLike], axis: int = 0) -> "Array":
             f"concatenate inputs must have the same number of axes, got shapes {shapes}"
         )
     ndim = images[0].ndim
+    if ndim == 0:
+        # NumPy's own error: zero-dimensional arrays cannot be concatenated.
+        np.concatenate([np.zeros((), image.dtype) for image in images], axis=axis)
     if ndim == 4:
         raise NotImplementedError(
             f"concatenate of a 4-axis stack is not supported (shape {images[0].shape})"
@@ -330,14 +335,16 @@ def concatenate(arrays: Sequence[ArrayLike], axis: int = 0) -> "Array":
 
 
 def stack(arrays: Sequence[ArrayLike], axis: int = 0) -> "Array":
-    """Stack 1D or ``(H, W)`` arrays along a new axis, as ``np.stack``.
+    """Stack zero-dimensional, 1D or ``(H, W)`` arrays along a new axis, as
+    ``np.stack``.
 
-    ``K`` arrays of shape ``(N,)`` give ``(K, N)`` for ``axis`` ``0``,
+    ``K`` zero-dimensional arrays give ``(K,)``. ``K`` arrays of shape ``(N,)`` give ``(K, N)`` for ``axis`` ``0``,
     NumPy's default, and ``(N, K)`` for ``axis`` ``1``. ``K`` arrays of
     shape ``(H, W)`` give ``(K, H, W)`` for ``axis`` ``0`` and
     ``(H, W, K)`` for ``axis`` ``-1``. The inputs share a shape. Dtype,
     origin, and canvas match ``concatenate``.
     """
+    _values_only(axis, "mu.stack's axis")
     images = _image_sequence("stack", arrays)
     if all(image.meta.size == 0 for image in images):
         return _empty_join(lambda stand_ins: np.stack(stand_ins, axis=axis), images)
@@ -345,6 +352,11 @@ def stack(arrays: Sequence[ArrayLike], axis: int = 0) -> "Array":
         shapes = [tuple(image.shape) for image in images]
         raise ValueError(f"stack inputs must have the same shape, got shapes {shapes}")
     ndim = images[0].ndim
+    if ndim == 0:
+        normalize_axis_index(axis, 1, "stack axis")
+        return _join_rows_or_columns(
+            "stack", [image.reshape(1, 1) for image in images], 1
+        ).reshape(len(images))
     if ndim == 1:
         resolved = normalize_axis_index(axis, 2, "stack axis")
         new_shape = (1, -1) if resolved == 0 else (-1, 1)
@@ -353,8 +365,8 @@ def stack(arrays: Sequence[ArrayLike], axis: int = 0) -> "Array":
         )
     if ndim != 2:
         raise NotImplementedError(
-            f"stack of shape {images[0].shape} is not supported; only 1D and (H, W) "
-            "arrays can be stacked"
+            f"stack of shape {images[0].shape} is not supported; only "
+            "zero-dimensional, 1D and (H, W) arrays can be stacked"
         )
     resolved = normalize_axis_index(axis, 3, "stack axis")
     return _join_channels("stack", images, resolved)
@@ -362,16 +374,21 @@ def stack(arrays: Sequence[ArrayLike], axis: int = 0) -> "Array":
 
 def vstack(arrays: Sequence[ArrayLike]) -> "Array":
     """Join arrays along axis 0, as ``np.vstack``. A ``(N,)`` input is the
-    row ``(1, N)``. Dtype, origin, and canvas match ``concatenate``."""
+    row ``(1, N)``, and a zero-dimensional input ``(1, 1)``. Dtype, origin,
+    and canvas match ``concatenate``."""
     images = _image_sequence("vstack", arrays)
-    rows = [image.reshape(1, -1) if image.ndim == 1 else image for image in images]
+    rows = [image.reshape(1, -1) if image.ndim <= 1 else image for image in images]
     return concatenate(rows, axis=0)
 
 
 def hstack(arrays: Sequence[ArrayLike]) -> "Array":
     """Join arrays along axis 1, as ``np.hstack``, or along axis 0 when the
-    first input is 1D. Dtype, origin, and canvas match ``concatenate``."""
-    images = _image_sequence("hstack", arrays)
+    first input is 1D. A zero-dimensional input is ``(1,)``. Dtype, origin,
+    and canvas match ``concatenate``."""
+    images = [
+        image.reshape(1) if image.ndim == 0 else image
+        for image in _image_sequence("hstack", arrays)
+    ]
     return concatenate(images, axis=0 if images[0].ndim == 1 else 1)
 
 
