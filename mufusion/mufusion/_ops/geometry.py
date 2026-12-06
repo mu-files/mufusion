@@ -17,6 +17,7 @@ from .._array import (
     _empty_array,
     _empty_with_shape,
     _reshape_layout,
+    _values_only,
     _with_meta,
 )
 from .._engines import ops as catalog
@@ -138,6 +139,7 @@ def tile(array: ArrayLike, reps: Any) -> "Array":
     raises too, except 3 counts on a 1D array: NumPy promotes ``(N,)``
     to ``(1, 1, N)``, so the length becomes the channel count.
     """
+    _values_only(reps, "mu.tile's reps")
     array = Array(array)
     is_1d = array.meta.is_1d
     if isinstance(reps, (str, bytes)):
@@ -213,6 +215,9 @@ def pad(
     fill cannot fill added channels, so it needs a ``(0, 0)`` pair on the
     channel axis.
     """
+    _values_only(pad_width, "mu.pad's pad_width")
+    for name, value in kwargs.items():
+        _values_only(value, f"mu.pad's {name}")
     array = Array(array)
     meta = array.meta
     if callable(mode):
@@ -306,6 +311,7 @@ def repeat(a: ArrayLike, repeats: Any, axis: Optional[int] = None) -> "Array":
     ``axis=None`` repeats the flattened array. ``repeats`` may be one count
     or a count per element, and a count may be 0.
     """
+    _values_only(repeats, "mu.repeat's repeats")
     a = Array(a)
     if axis is None:
         a = reshape(a, -1)
@@ -353,9 +359,11 @@ def take(
         axis = 0
     axis = normalize_axis_index(operator.index(axis), a.meta.ndim, "take axis")
     if isinstance(indices, Array):
-        # NumPy casts the indices of an array-like that is not an ndarray,
-        # floats included, and rejects a float ndarray.
-        indices = indices.realize()
+        # NumPy rejects a float index array by its dtype, so a stand-in of
+        # its shape and dtype gives NumPy's TypeError first.
+        stand_in = np.broadcast_to(np.zeros((), indices.dtype), indices.shape)
+        np.take(np.arange(a.meta.shape[axis]), stand_in, mode=mode)
+    _values_only(indices, "mu.take's indices")
     src_indices = np.take(np.arange(a.meta.shape[axis]), indices, mode=mode)
     if src_indices.ndim > 1:
         raise NotImplementedError(
@@ -487,6 +495,9 @@ def resize(
     sample; past the edge of the image it averages only the part of the
     window inside it.
     """
+    _values_only(size, "mu.resize's size")
+    _values_only(scale, "mu.resize's scale")
+    _values_only(constant_values, "mu.resize's constant_values")
     image = Array(image)
     meta = image.meta
     if size is None and scale is None:
@@ -543,6 +554,7 @@ def broadcast_to(array: ArrayLike, shape: Any) -> "Array":
     view of the same samples. ``(8, 8, 3)`` to ``(1080, 1920, 3)`` raises;
     repeating a patch is ``tile``.
     """
+    _values_only(shape, "mu.broadcast_to's shape")
     array = Array(array)
     dest = _as_shape(shape)
     src = array.shape

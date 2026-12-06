@@ -226,11 +226,18 @@ def test_a_list_matrix_and_mi_matmul_match_the_operator() -> None:
     _check_close(mu.matmul(image, matrix), want)
 
 
-def test_a_concrete_mi_array_can_be_the_matrix() -> None:
+@pytest.mark.parametrize("computed", [False, True], ids=["from an ndarray", "computed"])
+def test_an_mi_array_matrix_is_not_implemented(computed) -> None:
+    """The matrix takes values, so an mu.Array holding one raises, naming
+    np.asarray, whether it was computed or made from an ndarray."""
     image = _image("float32", 3)
-    matrix = _matrix(3, 3)
-    _check_close(mu.Array(image) @ mu.Array(matrix), image @ matrix)
-    _check_close(image @ mu.Array(matrix), image @ matrix)
+    matrix = mu.Array(_matrix(3, 3))
+    if computed:
+        matrix = matrix * 2.0
+    with pytest.raises(NotImplementedError, match="matmul's matrix.*np.asarray"):
+        mu.Array(image) @ matrix
+    with pytest.raises(NotImplementedError, match="matmul's matrix.*np.asarray"):
+        image @ matrix
 
 
 def test_a_lazy_image_is_transformed() -> None:
@@ -287,12 +294,6 @@ def test_channels_not_on_the_last_axis_is_not_implemented() -> None:
         image @ _matrix(image.shape[-1], 3)
 
 
-def test_a_lazy_matrix_is_not_implemented() -> None:
-    matrix = mu.Array(_matrix(3, 3)) * 2.0
-    with pytest.raises(NotImplementedError, match="realize"):
-        mu.Array(_image("float32", 3)) @ matrix
-
-
 def test_matrix_times_an_image_is_not_implemented() -> None:
     image = mu.Array(_image("float32", 3))
     with pytest.raises(NotImplementedError, match="second-to-last axis"):
@@ -302,3 +303,35 @@ def test_matrix_times_an_image_is_not_implemented() -> None:
 def test_two_1d_arrays_are_not_implemented() -> None:
     with pytest.raises(NotImplementedError, match="np.dot"):
         mu.Array(np.ones(3, np.float32)) @ [1.0, 2.0, 3.0]
+
+
+def _matmul_in_place(lib, image, matrix):
+    """``image @= matrix``."""
+    image @= matrix
+    return image
+
+
+@pytest.mark.parametrize("matrix_dtype", ["uint8", "float16", "float32"])
+@pytest.mark.parametrize("image_dtype", ["uint8", "uint16", "float16", "float32"])
+@pytest.mark.parametrize("shape", [(3, 3), (3, 4)])
+def test_matmul_in_place_matches_numpy(
+    image_dtype: str, matrix_dtype: str, shape: tuple[int, int]
+) -> None:
+    """The image's dtype and shape: NumPy's UFuncTypeError where the result
+    does not cast to the image's dtype under the same-kind rule, its
+    ValueError where the result has another shape, and otherwise mu's
+    ``image @ matrix`` cast to the image's dtype."""
+    image = _image(image_dtype, shape[0])
+    matrix = _matrix(*shape)
+    if matrix_dtype == "uint8":
+        matrix = np.eye(*shape, dtype=np.uint8)
+    matrix = matrix.astype(matrix_dtype)
+    try:
+        want = _matmul_in_place(np, image.copy(), matrix)
+    except Exception as error:
+        with pytest.raises(type(error)):
+            _matmul_in_place(mu, mu.Array(image), matrix)
+        return
+    got = _matmul_in_place(mu, mu.Array(image), matrix)
+    _check_close(got, (mu.Array(image) @ matrix).astype(image.dtype).realize())
+    assert got.dtype == want.dtype

@@ -1,4 +1,6 @@
-"""Array rot90 / flip / fliplr / flipud / transpose match the same NumPy calls."""
+"""mu.Array's methods and protocols match ndarray's: rot90, flip, fliplr,
+flipud, transpose, reshape and the other moves of axes, astype, and
+truth, len, size, in, hash and iteration."""
 
 from __future__ import annotations
 
@@ -7,6 +9,7 @@ import itertools
 import numpy as np
 import pytest
 
+import mufusion as mu
 from mufusion._array import Array
 from mufusion._engines.ops import Op
 from mufusion._ops.axes import flip, fliplr, flipud, rot90
@@ -667,11 +670,177 @@ def test_moving_the_channel_axis_matches_numpy(call):
     np.testing.assert_array_equal(out, want)
 
 
-def test_astype_is_numeric_cast():
-    src = np.array([[0, 128, 255]], dtype=np.uint8)
-    out = Array(src).astype("float32").realize()
-    np.testing.assert_array_equal(out, src.astype(np.float32))
-    assert out.dtype == np.float32
+_DTYPES = (np.bool_, np.uint8, np.uint16, np.float16, np.float32)
+
+
+def _cast_values(dtype):
+    """Samples of ``dtype`` at and past the ranges of the other dtypes:
+    0 and the edges of uint8 and uint16, and for a float, fractions on both
+    sides of zero, -0.0, NaN and the infinities."""
+    values = np.array([0, 1, 127, 254, 255, 256, 300, 65535, 65536, 70000], np.float64)
+    if np.dtype(dtype).kind == "f":
+        fractions = [-0.0, -1, -2.7, 2.7, 0.5, 254.5, 255.5, 1e-8, 3e38]
+        values = np.concatenate([values, fractions, [np.nan, np.inf, -np.inf]])
+    elif np.dtype(dtype).kind == "u":
+        values = np.clip(values, 0, np.iinfo(dtype).max)
+    with np.errstate(over="ignore"):
+        return values.astype(dtype).reshape(1, -1)
+
+
+def _astype(lib, x, dtype):
+    """``x.astype(dtype)``."""
+    return x.astype(dtype)
+
+
+def _held(values, dest):
+    """``values`` as float64, held in the range of an integer ``dest``
+    with NaN as 0, so that NumPy's cast of them is mu's saturating cast.
+    Other dests take ``values`` as they are."""
+    if np.dtype(dest).kind != "u":
+        return values
+    held = np.nan_to_num(values.astype(np.float64), nan=0.0)
+    return np.clip(held, 0, np.iinfo(dest).max)
+
+
+@pytest.mark.parametrize("dest", _DTYPES)
+@pytest.mark.parametrize("source", _DTYPES)
+def test_astype_matches_numpy_with_integers_saturated(source, dest):
+    """NumPy's cast, a float truncated toward zero; a value outside an
+    integer dtype's range saturates, and NaN becomes 0, where NumPy wraps
+    or gives what the CPU gives."""
+    x = _cast_values(source)
+    got = _astype(mu, Array(x), dest)
+    with np.errstate(invalid="ignore", over="ignore"):
+        want = _astype(np, _held(x, dest), dest)
+    assert got.dtype == want.dtype
+    np.testing.assert_array_equal(got.realize(), want)
+
+
+# Dtypes NumPy has and mu.Array does not hold.
+_NOT_STORED = (
+    np.int8,
+    np.int32,
+    np.int64,
+    np.float64,
+    ">u2",
+    np.complex64,
+    "U3",
+    object,
+)
+
+
+def _array_of(lib, dtype):
+    """An array of ``dtype``: an ndarray made into ``lib``'s array."""
+    x = np.zeros((2, 3), dtype)
+    return mu.Array(x) if lib is mu else x
+
+
+@pytest.mark.parametrize("dtype", _NOT_STORED, ids=str)
+def test_a_dtype_mu_does_not_store_is_not_implemented(dtype):
+    _astype(np, _mono(), dtype)
+    _array_of(np, dtype)
+    with pytest.raises(NotImplementedError):
+        _astype(mu, Array(_mono()), dtype)
+    with pytest.raises(NotImplementedError):
+        _array_of(mu, dtype)
+
+
+def test_a_value_that_is_not_a_dtype_raises_numpy_s_type_error():
+    for lib, x in ((np, _mono()), (mu, Array(_mono()))):
+        with pytest.raises(TypeError):
+            _astype(lib, x, "rgb8")
+
+
+# Shapes of every layout mu.Array holds, with one sample, and with none.
+_PROTOCOL_SHAPES = (
+    (7,),
+    (1,),
+    (5, 7),
+    (1, 1),
+    (5, 7, 3),
+    (1, 1, 1),
+    (2, 5, 7, 3),
+    (0, 3),
+)
+
+
+def _source(lib, x):
+    """``x`` as ``lib``'s array."""
+    return mu.Array(x) if lib is mu else x
+
+
+def _truth(lib, x):
+    return bool(_source(lib, x))
+
+
+@pytest.mark.parametrize("value", (0.0, -0.0, 2.0, np.nan))
+@pytest.mark.parametrize("shape", _PROTOCOL_SHAPES)
+def test_truth_matches_numpy(shape, value):
+    """One sample's truth, and NumPy's ValueError for more samples or none."""
+    x = np.full(shape, value, np.float32)
+    try:
+        want = _truth(np, x)
+    except Exception as error:
+        with pytest.raises(type(error)):
+            _truth(mu, x)
+        return
+    assert _truth(mu, x) is want
+
+
+@pytest.mark.parametrize("shape", _PROTOCOL_SHAPES)
+def test_len_and_size_match_numpy(shape):
+    x = np.zeros(shape, np.float32)
+    for lib in (np, mu):
+        assert len(_source(lib, x)) == len(x)
+        assert _source(lib, x).size == x.size
+
+
+def _contains(lib, x, value):
+    return value in _source(lib, x)
+
+
+@pytest.mark.parametrize(
+    "value",
+    (1.0, 7, 0.5, float("nan"), "a", None, [1.0, 2.0], [[1.0]], [[8.0, 1.0, 9.0]]),
+    ids=repr,
+)
+@pytest.mark.parametrize("shape", ((7,), (5, 7), (5, 7, 3)))
+def test_in_matches_numpy(shape, value):
+    """``in`` is NumPy's answer, whether any sample equals the value, also
+    for a string or ``None``, which no sample equals; a value that does not
+    broadcast against the array raises NumPy's ValueError."""
+    x = (np.arange(np.prod(shape)) % 7).astype(np.float32).reshape(shape)
+    try:
+        want = _contains(np, x, value)
+    except Exception as error:
+        with pytest.raises(type(error)):
+            _contains(mu, x, value)
+        return
+    got = _contains(mu, x, value)
+    assert type(got) is bool
+    assert got == want
+
+
+def test_an_array_is_unhashable_as_an_ndarray_is():
+    for lib in (np, mu):
+        with pytest.raises(TypeError):
+            hash(_source(lib, _rgb()))
+        with pytest.raises(TypeError):
+            {_source(lib, _rgb()): 1}
+
+
+def _rows(lib, x):
+    """The arrays ``iter`` gives, realized."""
+    return [np.asarray(row) for row in _source(lib, x)]
+
+
+@pytest.mark.parametrize("shape", ((5, 7), (5, 7, 3), (2, 5, 7, 3)))
+def test_iteration_gives_the_rows_as_numpy_does(shape):
+    x = np.arange(np.prod(shape), dtype=np.float32).reshape(shape)
+    got, want = _rows(mu, x), _rows(np, x)
+    assert len(got) == len(want)
+    for got_row, want_row in zip(got, want):
+        np.testing.assert_array_equal(got_row, want_row)
 
 
 def test_convert_type_rescales_pixel_range():

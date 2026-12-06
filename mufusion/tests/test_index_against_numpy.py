@@ -2,7 +2,9 @@
 
 Every key either gives NumPy's result or raises ``NotImplementedError``,
 and a key whose result is empty and has at most 4 axes gives it. When NumPy raises, ``mu``
-raises the same exception type. Keys are drawn
+raises the same exception type. Assigning to each key raises
+``NotImplementedError``, since an Array is never written, or NumPy's
+exception where NumPy rejects the key or the value. Keys are drawn
 from a fixed seed: slices with steps, ints, negative and out-of-range
 indices, lists, int arrays, boolean masks, ``None``, ``...`` and
 ``np.ix_`` meshes, on every layout ``mu`` holds.
@@ -134,6 +136,55 @@ def test_index_matches_numpy_or_raises_not_implemented(layout):
             mismatches.append(
                 f"{key!r}: NumPy gives shape {expect.shape}, mu {got.shape}"
             )
+    assert not mismatches, f"{len(mismatches)} keys differ:\n" + "\n".join(
+        mismatches[:40]
+    )
+
+
+def _assign(lib, x, key, value):
+    """``x[key] = value``."""
+    x[key] = value
+
+
+# The values assigned: a number, a list that broadcasts to some selections
+# and not others, text that does not convert to float32, and an mu.Array,
+# whose NumPy counterpart is the same values as an ndarray.
+_VALUES = {
+    "float": 0.5,
+    "three floats": [0.25, 0.5, 0.75],
+    "text": "a",
+    "three-sample mu.Array": np.array([0.25, 0.5, 0.75], np.float32),
+}
+
+
+@pytest.mark.parametrize("layout", sorted(LAYOUTS))
+def test_assignment_raises_numpy_s_error_or_not_implemented(layout):
+    shape, channel_axis = LAYOUTS[layout]
+    rng = np.random.default_rng(100 + sorted(LAYOUTS).index(layout))
+    x = rng.random(shape).astype(np.float32)
+    source = Array(x) if channel_axis is None else Array(x, channel_axis=channel_axis)
+    names = sorted(_VALUES)
+    mismatches = []
+    for _ in range(CASES_PER_LAYOUT):
+        key = _key(rng, shape)
+        name = names[int(rng.integers(len(names)))]
+        value = _VALUES[name]
+        mu_value = mu.Array(value) if name.endswith("mu.Array") else value
+        try:
+            _assign(np, x.copy(), key, value)
+            expected = NotImplementedError
+        except Exception as numpy_error:
+            expected = type(numpy_error)
+        try:
+            _assign(mu, source, key, mu_value)
+        except expected:
+            continue
+        except Exception as error:
+            mismatches.append(
+                f"{key!r} = {name}: expected {expected.__name__}, mu {error!r}"
+            )
+            continue
+        mismatches.append(f"{key!r} = {name}: mu assigns")
     assert not mismatches, f"{len(mismatches)} keys differ:\n" + "\n".join(
         mismatches[:40]
     )

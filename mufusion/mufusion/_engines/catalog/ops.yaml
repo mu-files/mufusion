@@ -158,9 +158,11 @@ ops:
   # The rules of every op with a constant, add_scalar to maximum_scalar:
   # value holds one number for every sample, or one per channel. With
   # per_frame: true it holds one number per frame instead, used for every
-  # channel of that frame. Integer results are rounded to the nearest
-  # integer and saturate to the dtype's range, where NumPy wraps them;
-  # every engine saturates. The exception is that div_scalar
+  # channel of that frame. An op computed in float16 rounds each value to
+  # float16 first, as NumPy casts a constant to the array's dtype, so that
+  # x / 0.1 divides by 0.0999755859375. Integer results are rounded to the
+  # nearest integer and saturate to the dtype's range, where NumPy wraps
+  # them; every engine saturates. The exception is that div_scalar
   # writes float32 for an integer input. reverse: true, on the ops that
   # take it, puts value first: value - x, value / x, value // x.
   #
@@ -289,6 +291,66 @@ ops:
   # reverse puts value first.
   - name: floor_div_scalar
     id: 4
+    needs_frame_index: true
+    inputs:
+      - channels: any
+    outputs:
+      - channels: same
+        dtype:
+          from_attr: dtype
+          default: same
+    attrs:
+      - key: value
+        type: f32_array
+        count: 0
+      - key: per_frame
+        type: bool
+        count: 1
+        optional: true
+      - key: reverse
+        type: bool
+        count: 1
+        optional: true
+      - key: dtype
+        type: string
+        count: 1
+        optional: true
+
+  # x % value for each sample, or value % x with reverse: true, as
+  # remainder defines it for a pair of samples. The result has the input's
+  # dtype, or dtype. value and per_frame are as add_scalar defines them.
+  - name: remainder_scalar
+    id: 89
+    needs_frame_index: true
+    inputs:
+      - channels: any
+    outputs:
+      - channels: same
+        dtype:
+          from_attr: dtype
+          default: same
+    attrs:
+      - key: value
+        type: f32_array
+        count: 0
+      - key: per_frame
+        type: bool
+        count: 1
+        optional: true
+      - key: reverse
+        type: bool
+        count: 1
+        optional: true
+      - key: dtype
+        type: string
+        count: 1
+        optional: true
+
+  # fmod(x, value) for each sample, or fmod(value, x) with reverse: true,
+  # as fmod defines it for a pair of samples. The result has the input's
+  # dtype, or dtype. value and per_frame are as add_scalar defines them.
+  - name: fmod_scalar
+    id: 90
     needs_frame_index: true
     inputs:
       - channels: any
@@ -489,6 +551,62 @@ ops:
         count: 1
         optional: true
 
+  # x1 % x2, the remainder with the divisor's sign, as Python's % defines
+  # it (The Python Language Reference, "Binary arithmetic operations"),
+  # broadcast and promoted as divide is. The result has the promoted
+  # dtype, or dtype. It is fmod of the pair, and where that is nonzero and
+  # its sign is not the divisor's, fmod plus the divisor, added in float32
+  # and rounded to the result dtype. So floor_divide(x1, x2) * x2 +
+  # remainder(x1, x2) is x1 up to the rounding of that sum. An integer
+  # remainder by 0 is 0. A float remainder by 0, or of an infinite
+  # dividend, is NaN, and a NaN on either side gives NaN. A nonzero finite
+  # dividend over an infinite divisor is the dividend where their signs
+  # agree and the divisor where they do not, as -5 % inf is inf. A zero
+  # result has the divisor's sign.
+  - name: remainder
+    id: 87
+    needs_frame_index: true
+    inputs:
+      - channels: any
+      - channels: any
+    outputs:
+      - channels: same
+        dtype:
+          from_attr: dtype
+          default: promoted
+        geometry: broadcast
+    attrs:
+      - key: dtype
+        type: string
+        count: 1
+        optional: true
+
+  # The remainder of x1 / x2 with the dividend's sign, as C's fmod defines
+  # it (ISO/IEC 9899, 7.12.10.1): x1 - n * x2 exactly, where n is the
+  # quotient truncated toward zero. Broadcast and promoted as divide is;
+  # the result has the promoted dtype, or dtype, and holds the exact value.
+  # A zero result has the dividend's sign. An integer fmod by 0 is 0. A
+  # float fmod by 0, or of an infinite dividend, is NaN, and a NaN on
+  # either side gives NaN. A finite dividend over an infinite divisor is
+  # the dividend.
+  - name: fmod
+    id: 88
+    needs_frame_index: true
+    inputs:
+      - channels: any
+      - channels: any
+    outputs:
+      - channels: same
+        dtype:
+          from_attr: dtype
+          default: promoted
+        geometry: broadcast
+    attrs:
+      - key: dtype
+        type: string
+        count: 1
+        optional: true
+
   # The smaller of each pair, broadcast and promoted as add is. The
   # result has the promoted dtype, or dtype. A NaN on either side gives
   # NaN. Which NaN, and which zero where both are zero, is not
@@ -592,6 +710,101 @@ ops:
     outputs:
       - channels: same
         dtype: bool
+    attrs: []
+
+  # True where the two samples of a pair are equal.
+  #
+  # The rules of equal, not_equal, less, less_equal, greater and
+  # greater_equal: the inputs may have different dtypes, and each pair is
+  # compared at NumPy's promotion of the two, which holds every value of
+  # both, so the comparison is of the values themselves. A bool is 0 or
+  # 1. Floats compare as IEEE 754 defines (IEEE 754-2019, section 5.11):
+  # a NaN is unequal to everything, itself included, so not_equal is true
+  # and the others are false where either sample is NaN; +0 equals -0;
+  # and an infinity compares beyond every finite value. The result is
+  # bool. The inputs broadcast as in NumPy: each input's frames, rows,
+  # columns, and channels match the output's, or are 1 and are read at
+  # index 0 for every output index.
+  - name: equal
+    id: 81
+    needs_frame_index: true
+    inputs:
+      - channels: any
+      - channels: any
+    outputs:
+      - channels: same
+        dtype: bool
+        geometry: broadcast
+    attrs: []
+
+  # True where the two samples of a pair differ, with the rules equal
+  # defines.
+  - name: not_equal
+    id: 82
+    needs_frame_index: true
+    inputs:
+      - channels: any
+      - channels: any
+    outputs:
+      - channels: same
+        dtype: bool
+        geometry: broadcast
+    attrs: []
+
+  # True where the first sample of a pair is less than the second, with
+  # the rules equal defines.
+  - name: less
+    id: 83
+    needs_frame_index: true
+    inputs:
+      - channels: any
+      - channels: any
+    outputs:
+      - channels: same
+        dtype: bool
+        geometry: broadcast
+    attrs: []
+
+  # True where the first sample of a pair is less than or equal to the
+  # second, with the rules equal defines.
+  - name: less_equal
+    id: 84
+    needs_frame_index: true
+    inputs:
+      - channels: any
+      - channels: any
+    outputs:
+      - channels: same
+        dtype: bool
+        geometry: broadcast
+    attrs: []
+
+  # True where the first sample of a pair is greater than the second, with
+  # the rules equal defines.
+  - name: greater
+    id: 85
+    needs_frame_index: true
+    inputs:
+      - channels: any
+      - channels: any
+    outputs:
+      - channels: same
+        dtype: bool
+        geometry: broadcast
+    attrs: []
+
+  # True where the first sample of a pair is greater than or equal to the
+  # second, with the rules equal defines.
+  - name: greater_equal
+    id: 86
+    needs_frame_index: true
+    inputs:
+      - channels: any
+      - channels: any
+    outputs:
+      - channels: same
+        dtype: bool
+        geometry: broadcast
     attrs: []
 
   # The bitwise AND of each pair of samples.

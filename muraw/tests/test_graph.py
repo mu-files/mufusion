@@ -1758,7 +1758,7 @@ def test_ingest_random_layouts_match_numpy():
     ],
 )
 def test_unsupported_dtype_ingest_names_the_fix(dtype, message):
-    with pytest.raises(ValueError, match=message):
+    with pytest.raises(NotImplementedError, match=message):
         Array(np.zeros((2, 3, 3), dtype=dtype))
 
 
@@ -1774,13 +1774,13 @@ def test_suggested_conversion_ingests():
 
 
 def test_unsupported_dtype_argument_names_the_fix():
-    with pytest.raises(ValueError, match="float64 is not supported"):
+    with pytest.raises(NotImplementedError, match="float64 is not supported"):
         mu.zeros((2, 2), dtype="float64")
-    with pytest.raises(ValueError, match="float64 is not supported"):
+    with pytest.raises(NotImplementedError, match="float64 is not supported"):
         Array(np.zeros((2, 2), np.float32)).astype(np.float64)
-    with pytest.raises(ValueError, match="dtype int64 is not supported"):
+    with pytest.raises(NotImplementedError, match="dtype int64 is not supported"):
         mu.full((2, 2), 1, dtype=int)
-    with pytest.raises(ValueError, match="'rgb8' is not a dtype"):
+    with pytest.raises(TypeError, match="'rgb8' not understood"):
         mu.zeros((2, 2), dtype="rgb8")
 
 

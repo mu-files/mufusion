@@ -111,14 +111,21 @@ from mufusion._ops.math import (
     clip,
     cos,
     divide,
+    divmod,
+    equal,
     exp,
     exp2,
     expm1,
     floor,
     floor_divide,
+    fmod,
+    greater,
+    greater_equal,
     hypot,
     invert,
     left_shift,
+    less,
+    less_equal,
     log,
     log10,
     log1p,
@@ -129,10 +136,13 @@ from mufusion._ops.math import (
     logical_xor,
     maximum,
     minimum,
+    mod,
     multiply,
     negative,
+    not_equal,
     pow,
     power,
+    remainder,
     right_shift,
     rint,
     round,
@@ -144,6 +154,16 @@ from mufusion._ops.math import (
     trunc,
 )
 from mufusion._timing import PerfTimer
+
+
+def __getattr__(name: str):
+    # Python calls this only for a name the module does not have. A public
+    # NumPy name raises an error that is both NotImplementedError and
+    # AttributeError, so hasattr stays false for it.
+    from mufusion._array import _missing_name
+
+    raise _missing_name(name, module=True)
+
 
 # The repr and the pickles of a public class name mufusion, not the private
 # module it is defined in, so they stay valid when that module moves.
@@ -191,6 +211,8 @@ __all__ = [
     "bitwise_xor",
     "cos",
     "divide",
+    "divmod",
+    "equal",
     "expand_dims",
     "exp",
     "exp2",
@@ -200,8 +222,11 @@ __all__ = [
     "flipud",
     "floor",
     "floor_divide",
+    "fmod",
     "full",
     "full_like",
+    "greater",
+    "greater_equal",
     "linspace",
     "log",
     "log10",
@@ -210,15 +235,18 @@ __all__ = [
     "matmul",
     "meshgrid",
     "minimum",
+    "mod",
     "moveaxis",
     "multiply",
     "negative",
+    "not_equal",
     "ones",
     "ones_like",
     "pad",
     "permute_dims",
     "pow",
     "power",
+    "remainder",
     "broadcast_to",
     "cbrt",
     "ceil",
@@ -231,6 +259,8 @@ __all__ = [
     "hypot",
     "invert",
     "left_shift",
+    "less",
+    "less_equal",
     "logical_and",
     "logical_not",
     "logical_or",

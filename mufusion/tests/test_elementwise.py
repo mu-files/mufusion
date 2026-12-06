@@ -42,16 +42,11 @@ def _expected(fn, first: np.ndarray, second: np.ndarray, divide: bool) -> np.nda
     return np.clip(np.floor(exact + np.float32(0.5)), 0, top).astype(dtype)
 
 
-def _check(got: mu.Array, want: np.ndarray, divide: bool = False) -> None:
-    """A division may be 2 ulp off: the kernels build with fast math, which
-    lets a division become a multiply by the reciprocal, and lets GCC on x86
-    and MSVC compute that reciprocal from an estimate."""
+def _check(got: mu.Array, want: np.ndarray) -> None:
+    """``got`` has ``want``'s dtype, shape and values, a division's included."""
     assert got.dtype == want.dtype
     assert got.shape == want.shape
-    if divide:
-        np.testing.assert_array_max_ulp(np.asarray(got), want, maxulp=2)
-    else:
-        np.testing.assert_array_equal(np.asarray(got), want)
+    np.testing.assert_array_equal(np.asarray(got), want)
 
 
 @pytest.mark.parametrize("second_dtype", _DTYPES)
@@ -64,7 +59,7 @@ def test_each_operator_matches_numpy_for_every_dtype_pair(
     second = _source(second_dtype, (4, 9, 3), 2)
     fn = _OPS[name]
     got = fn(mu.Array(first), mu.Array(second))
-    _check(got, _expected(fn, first, second, name == "div"), divide=name == "div")
+    _check(got, _expected(fn, first, second, name == "div"))
 
 
 @pytest.mark.parametrize("second_channels", ["full", 1, "one sample"])
@@ -118,12 +113,8 @@ def test_broadcast_shapes_match_numpy(name, first_shape, second_shape):
     fn = _OPS[name]
     first = _source("float32", first_shape, 3)
     second = _source("float32", second_shape, 4)
-    _check(
-        fn(mu.Array(first), mu.Array(second)), fn(first, second), divide=name == "div"
-    )
-    _check(
-        fn(mu.Array(second), mu.Array(first)), fn(second, first), divide=name == "div"
-    )
+    _check(fn(mu.Array(first), mu.Array(second)), fn(first, second))
+    _check(fn(mu.Array(second), mu.Array(first)), fn(second, first))
 
 
 @pytest.mark.parametrize("name", list(_OPS))
@@ -136,7 +127,7 @@ def test_an_ndarray_on_either_side_stays_lazy(name):
         (fn(other, mu.Array(arr)), fn(other, arr)),
     ]:
         assert isinstance(got, mu.Array)
-        _check(got, want, divide=name == "div")
+        _check(got, want)
 
 
 def test_an_int64_ndarray_on_a_uint8_array_is_not_stored():
@@ -224,7 +215,23 @@ def test_divide_function():
     first = _source("uint8", (3, 4), 12)
     second = _source("uint8", (3, 4), 13)
     got = mu.divide(mu.Array(first), mu.Array(second))
-    _check(got, first.astype(np.float32) / second.astype(np.float32), divide=True)
+    _check(got, first.astype(np.float32) / second.astype(np.float32))
+
+
+def _divided(lib, x1, x2):
+    """``x1 / x2``."""
+    del lib
+    return x1 / x2
+
+
+def test_a_float16_division_by_one_channel_of_small_divisors_matches_numpy():
+    """Each quotient is in float16's range, though the reciprocal of each
+    divisor is past it."""
+    first = np.full((2, 21, 3), 1e-3, np.float16)
+    second = np.linspace(1e-5, 1.4e-5, 42).astype(np.float16).reshape(2, 21, 1)
+    want = _divided(np, first, second)
+    assert np.isfinite(want).all()
+    _check(_divided(mu, mu.Array(first), mu.Array(second)), want)
 
 
 @pytest.mark.parametrize("dtype", ["uint8", "uint16"])

@@ -20,6 +20,8 @@ class Op(IntEnum):
     mul_scalar = 2
     div_scalar = 3
     floor_div_scalar = 4
+    remainder_scalar = 89
+    fmod_scalar = 90
     minimum_scalar = 5
     maximum_scalar = 6
     add = 7
@@ -27,12 +29,20 @@ class Op(IntEnum):
     multiply = 9
     divide = 10
     floor_divide = 11
+    remainder = 87
+    fmod = 88
     minimum = 12
     maximum = 13
     logical_and = 14
     logical_or = 15
     logical_xor = 16
     logical_not = 17
+    equal = 81
+    not_equal = 82
+    less = 83
+    less_equal = 84
+    greater = 85
+    greater_equal = 86
     bitwise_and = 18
     bitwise_or = 19
     bitwise_xor = 20
@@ -185,9 +195,11 @@ x + value for each sample.
 The rules of every op with a constant, add_scalar to maximum_scalar:
 value holds one number for every sample, or one per channel. With
 per_frame: true it holds one number per frame instead, used for every
-channel of that frame. Integer results are rounded to the nearest
-integer and saturate to the dtype's range, where NumPy wraps them;
-every engine saturates. The exception is that div_scalar
+channel of that frame. An op computed in float16 rounds each value to
+float16 first, as NumPy casts a constant to the array's dtype, so that
+x / 0.1 divides by 0.0999755859375. Integer results are rounded to the
+nearest integer and saturate to the dtype's range, where NumPy wraps
+them; every engine saturates. The exception is that div_scalar
 writes float32 for an integer input. reverse: true, on the ops that
 take it, puts value first: value - x, value / x, value // x.
 
@@ -362,6 +374,90 @@ input's dtype, or dtype. An integer division by zero writes 0. A float
 division by zero writes a signed infinity, 0/0 and an infinite
 dividend over a finite divisor are NaN, and -0 keeps its sign.
 reverse puts value first.""",
+)
+
+remainder_scalar = CatalogOp(
+    meta=OpMeta(
+        op=Op.remainder_scalar, requires_2d=False, is_cfa=False, is_3chan=False
+    ),
+    in_channels=(None,),
+    n_inputs=1,
+    variable_input=False,
+    attr_specs=tuple(
+        json.loads(r"""[
+  {
+    "count": 0,
+    "key": "value",
+    "type": "f32_array"
+  },
+  {
+    "count": 1,
+    "key": "per_frame",
+    "optional": true,
+    "type": "bool"
+  },
+  {
+    "count": 1,
+    "key": "reverse",
+    "optional": true,
+    "type": "bool"
+  },
+  {
+    "count": 1,
+    "key": "dtype",
+    "optional": true,
+    "type": "string"
+  }
+]""")
+    ),
+    dtype="attr:dtype|same",
+    channels="same",
+    geometry=None,
+    doc="""\
+x % value for each sample, or value % x with reverse: true, as
+remainder defines it for a pair of samples. The result has the input's
+dtype, or dtype. value and per_frame are as add_scalar defines them.""",
+)
+
+fmod_scalar = CatalogOp(
+    meta=OpMeta(op=Op.fmod_scalar, requires_2d=False, is_cfa=False, is_3chan=False),
+    in_channels=(None,),
+    n_inputs=1,
+    variable_input=False,
+    attr_specs=tuple(
+        json.loads(r"""[
+  {
+    "count": 0,
+    "key": "value",
+    "type": "f32_array"
+  },
+  {
+    "count": 1,
+    "key": "per_frame",
+    "optional": true,
+    "type": "bool"
+  },
+  {
+    "count": 1,
+    "key": "reverse",
+    "optional": true,
+    "type": "bool"
+  },
+  {
+    "count": 1,
+    "key": "dtype",
+    "optional": true,
+    "type": "string"
+  }
+]""")
+    ),
+    dtype="attr:dtype|same",
+    channels="same",
+    geometry=None,
+    doc="""\
+fmod(x, value) for each sample, or fmod(value, x) with reverse: true,
+as fmod defines it for a pair of samples. The result has the input's
+dtype, or dtype. value and per_frame are as add_scalar defines them.""",
 )
 
 minimum_scalar = CatalogOp(
@@ -572,6 +668,68 @@ a signed infinity, 0/0 and an infinite dividend over a finite divisor
 are NaN, and -0 keeps its sign.""",
 )
 
+remainder = CatalogOp(
+    meta=OpMeta(op=Op.remainder, requires_2d=False, is_cfa=False, is_3chan=False),
+    in_channels=(None, None),
+    n_inputs=2,
+    variable_input=False,
+    attr_specs=tuple(
+        json.loads(r"""[
+  {
+    "count": 1,
+    "key": "dtype",
+    "optional": true,
+    "type": "string"
+  }
+]""")
+    ),
+    dtype="attr:dtype|promoted",
+    channels="same",
+    geometry="broadcast",
+    doc="""\
+x1 % x2, the remainder with the divisor's sign, as Python's % defines
+it (The Python Language Reference, "Binary arithmetic operations"),
+broadcast and promoted as divide is. The result has the promoted
+dtype, or dtype. It is fmod of the pair, and where that is nonzero and
+its sign is not the divisor's, fmod plus the divisor, added in float32
+and rounded to the result dtype. So floor_divide(x1, x2) * x2 +
+remainder(x1, x2) is x1 up to the rounding of that sum. An integer
+remainder by 0 is 0. A float remainder by 0, or of an infinite
+dividend, is NaN, and a NaN on either side gives NaN. A nonzero finite
+dividend over an infinite divisor is the dividend where their signs
+agree and the divisor where they do not, as -5 % inf is inf. A zero
+result has the divisor's sign.""",
+)
+
+fmod = CatalogOp(
+    meta=OpMeta(op=Op.fmod, requires_2d=False, is_cfa=False, is_3chan=False),
+    in_channels=(None, None),
+    n_inputs=2,
+    variable_input=False,
+    attr_specs=tuple(
+        json.loads(r"""[
+  {
+    "count": 1,
+    "key": "dtype",
+    "optional": true,
+    "type": "string"
+  }
+]""")
+    ),
+    dtype="attr:dtype|promoted",
+    channels="same",
+    geometry="broadcast",
+    doc="""\
+The remainder of x1 / x2 with the dividend's sign, as C's fmod defines
+it (ISO/IEC 9899, 7.12.10.1): x1 - n * x2 exactly, where n is the
+quotient truncated toward zero. Broadcast and promoted as divide is;
+the result has the promoted dtype, or dtype, and holds the exact value.
+A zero result has the dividend's sign. An integer fmod by 0 is 0. A
+float fmod by 0, or of an infinite dividend, is NaN, and a NaN on
+either side gives NaN. A finite dividend over an infinite divisor is
+the dividend.""",
+)
+
 minimum = CatalogOp(
     meta=OpMeta(op=Op.minimum, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None, None),
@@ -684,6 +842,101 @@ logical_not = CatalogOp(
     doc="""\
 Nonzero is false, including NaN and inf. +0 and -0 are true. The
 result is bool.""",
+)
+
+equal = CatalogOp(
+    meta=OpMeta(op=Op.equal, requires_2d=False, is_cfa=False, is_3chan=False),
+    in_channels=(None, None),
+    n_inputs=2,
+    variable_input=False,
+    attr_specs=tuple(json.loads(r"""[]""")),
+    dtype="dtype:bool",
+    channels="same",
+    geometry="broadcast",
+    doc="""\
+True where the two samples of a pair are equal.
+
+The rules of equal, not_equal, less, less_equal, greater and
+greater_equal: the inputs may have different dtypes, and each pair is
+compared at NumPy's promotion of the two, which holds every value of
+both, so the comparison is of the values themselves. A bool is 0 or
+1. Floats compare as IEEE 754 defines (IEEE 754-2019, section 5.11):
+a NaN is unequal to everything, itself included, so not_equal is true
+and the others are false where either sample is NaN; +0 equals -0;
+and an infinity compares beyond every finite value. The result is
+bool. The inputs broadcast as in NumPy: each input's frames, rows,
+columns, and channels match the output's, or are 1 and are read at
+index 0 for every output index.""",
+)
+
+not_equal = CatalogOp(
+    meta=OpMeta(op=Op.not_equal, requires_2d=False, is_cfa=False, is_3chan=False),
+    in_channels=(None, None),
+    n_inputs=2,
+    variable_input=False,
+    attr_specs=tuple(json.loads(r"""[]""")),
+    dtype="dtype:bool",
+    channels="same",
+    geometry="broadcast",
+    doc="""\
+True where the two samples of a pair differ, with the rules equal
+defines.""",
+)
+
+less = CatalogOp(
+    meta=OpMeta(op=Op.less, requires_2d=False, is_cfa=False, is_3chan=False),
+    in_channels=(None, None),
+    n_inputs=2,
+    variable_input=False,
+    attr_specs=tuple(json.loads(r"""[]""")),
+    dtype="dtype:bool",
+    channels="same",
+    geometry="broadcast",
+    doc="""\
+True where the first sample of a pair is less than the second, with
+the rules equal defines.""",
+)
+
+less_equal = CatalogOp(
+    meta=OpMeta(op=Op.less_equal, requires_2d=False, is_cfa=False, is_3chan=False),
+    in_channels=(None, None),
+    n_inputs=2,
+    variable_input=False,
+    attr_specs=tuple(json.loads(r"""[]""")),
+    dtype="dtype:bool",
+    channels="same",
+    geometry="broadcast",
+    doc="""\
+True where the first sample of a pair is less than or equal to the
+second, with the rules equal defines.""",
+)
+
+greater = CatalogOp(
+    meta=OpMeta(op=Op.greater, requires_2d=False, is_cfa=False, is_3chan=False),
+    in_channels=(None, None),
+    n_inputs=2,
+    variable_input=False,
+    attr_specs=tuple(json.loads(r"""[]""")),
+    dtype="dtype:bool",
+    channels="same",
+    geometry="broadcast",
+    doc="""\
+True where the first sample of a pair is greater than the second, with
+the rules equal defines.""",
+)
+
+greater_equal = CatalogOp(
+    meta=OpMeta(op=Op.greater_equal, requires_2d=False, is_cfa=False, is_3chan=False),
+    in_channels=(None, None),
+    n_inputs=2,
+    variable_input=False,
+    attr_specs=tuple(json.loads(r"""[]""")),
+    dtype="dtype:bool",
+    channels="same",
+    geometry="broadcast",
+    doc="""\
+True where the first sample of a pair is greater than or equal to the
+second, with the rules equal defines.""",
 )
 
 bitwise_and = CatalogOp(
@@ -3140,6 +3393,8 @@ OPS_BY_OP = {
     Op.mul_scalar: mul_scalar,
     Op.div_scalar: div_scalar,
     Op.floor_div_scalar: floor_div_scalar,
+    Op.remainder_scalar: remainder_scalar,
+    Op.fmod_scalar: fmod_scalar,
     Op.minimum_scalar: minimum_scalar,
     Op.maximum_scalar: maximum_scalar,
     Op.add: add,
@@ -3147,12 +3402,20 @@ OPS_BY_OP = {
     Op.multiply: multiply,
     Op.divide: divide,
     Op.floor_divide: floor_divide,
+    Op.remainder: remainder,
+    Op.fmod: fmod,
     Op.minimum: minimum,
     Op.maximum: maximum,
     Op.logical_and: logical_and,
     Op.logical_or: logical_or,
     Op.logical_xor: logical_xor,
     Op.logical_not: logical_not,
+    Op.equal: equal,
+    Op.not_equal: not_equal,
+    Op.less: less,
+    Op.less_equal: less_equal,
+    Op.greater: greater,
+    Op.greater_equal: greater_equal,
     Op.bitwise_and: bitwise_and,
     Op.bitwise_or: bitwise_or,
     Op.bitwise_xor: bitwise_xor,
@@ -3244,6 +3507,7 @@ __all__ = [
     "cos",
     "div_scalar",
     "divide",
+    "equal",
     "exp",
     "exp2",
     "expm1",
@@ -3251,8 +3515,14 @@ __all__ = [
     "floor",
     "floor_div_scalar",
     "floor_divide",
+    "fmod",
+    "fmod_scalar",
+    "greater",
+    "greater_equal",
     "hypot",
     "left_shift",
+    "less",
+    "less_equal",
     "log",
     "log10",
     "log1p",
@@ -3272,11 +3542,14 @@ __all__ = [
     "mul_scalar",
     "multiply",
     "negative",
+    "not_equal",
     "orientation",
     "pad",
     "power",
     "radial_polynomial",
     "ramp",
+    "remainder",
+    "remainder_scalar",
     "reshape",
     "resize",
     "rgb_apply_gain_table_map",

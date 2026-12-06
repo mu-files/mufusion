@@ -27,7 +27,8 @@ def _grids(lib, kind, indexing, sparse):
 def _graph_vectors(kind: str):
     """Vectors that exist only as a mufusion graph or an ingested buffer."""
     if kind == "lazy":
-        return mu.arange(7) * 0.5 - 1.0, mu.linspace(0.0, 1.0, 4) * 3.0
+        x = mu.arange(7, dtype=np.float32) * 0.5 - 1.0
+        return x, mu.linspace(0.0, 1.0, 4) * 3.0
     return (
         mu.Array(np.linspace(-1.0, 1.0, 7, dtype=np.float32)),
         mu.Array(np.arange(4, dtype=np.float32)),
@@ -66,15 +67,19 @@ def test_meshgrid_matches_numpy(kind, indexing, sparse):
 def test_meshgrid_rejects_a_rank_2_input():
     image = mu.zeros((4, 7))
     with pytest.raises(ValueError, match="must be 1D"):
-        mu.meshgrid(mu.arange(7), image)
+        mu.meshgrid(mu.arange(7, dtype=np.float32), image)
 
 
 @pytest.mark.parametrize("count", [1, 3])
 def test_meshgrid_takes_exactly_two_inputs(count):
     with pytest.raises(ValueError, match="takes two 1D arrays"):
-        mu.meshgrid(*[mu.arange(5)] * count)
+        mu.meshgrid(*[mu.arange(5, dtype=np.float32)] * count)
 
 
 def test_meshgrid_rejects_unknown_indexing():
     with pytest.raises(ValueError, match="indexing"):
-        mu.meshgrid(mu.arange(3), mu.arange(4), indexing="yx")
+        mu.meshgrid(
+            mu.arange(3, dtype=np.float32),
+            mu.arange(4, dtype=np.float32),
+            indexing="yx",
+        )

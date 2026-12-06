@@ -190,30 +190,30 @@ def compute_colorspace_matrix(
     ):
         d65_to_d50 = compute_bradford_adaptation(D65_xy, D50_xy)
         return XYZ_D50_TO_PROPHOTO_RGB @ d65_to_d50 @ SRGB_TO_XYZ_D65
-    # ProPhoto (D50) ↔ Adobe RGB (D65)
+    # ProPhoto ↔ Adobe RGB: both matrices are to XYZ at D50, so no adaptation
     elif (
         source_linear == ColorSpace.PROPHOTO_LINEAR
         and dest_linear == ColorSpace.ADOBERGB_LINEAR
     ):
-        d50_to_d65 = compute_bradford_adaptation(D50_xy, D65_xy)
-        return XYZ_D65_TO_ADOBERGB @ d50_to_d65 @ PROPHOTO_RGB_TO_XYZ_D50
+        return XYZ_D50_TO_ADOBERGB @ PROPHOTO_RGB_TO_XYZ_D50
     elif (
         source_linear == ColorSpace.ADOBERGB_LINEAR
         and dest_linear == ColorSpace.PROPHOTO_LINEAR
     ):
-        d65_to_d50 = compute_bradford_adaptation(D65_xy, D50_xy)
-        return XYZ_D50_TO_PROPHOTO_RGB @ d65_to_d50 @ ADOBERGB_TO_XYZ_D65
-    # sRGB (D65) ↔ Adobe RGB (D65) - same white point, no adaptation
+        return XYZ_D50_TO_PROPHOTO_RGB @ ADOBERGB_TO_XYZ_D50
+    # sRGB (D65) ↔ Adobe RGB, whose matrix is to XYZ at D50 (see ADOBERGB_TO_XYZ_D50)
     elif (
         source_linear == ColorSpace.SRGB_LINEAR
         and dest_linear == ColorSpace.ADOBERGB_LINEAR
     ):
-        return XYZ_D65_TO_ADOBERGB @ SRGB_TO_XYZ_D65
+        d65_to_d50 = compute_bradford_adaptation(D65_xy, D50_xy)
+        return XYZ_D50_TO_ADOBERGB @ d65_to_d50 @ SRGB_TO_XYZ_D65
     elif (
         source_linear == ColorSpace.ADOBERGB_LINEAR
         and dest_linear == ColorSpace.SRGB_LINEAR
     ):
-        return XYZ_D65_TO_SRGB @ ADOBERGB_TO_XYZ_D65
+        d50_to_d65 = compute_bradford_adaptation(D50_xy, D65_xy)
+        return XYZ_D65_TO_SRGB @ d50_to_d65 @ ADOBERGB_TO_XYZ_D50
 
     return None
 
@@ -3514,15 +3514,19 @@ XYZ_D65_TO_SRGB = np.array(
     dtype=np.float32,
 )
 
-# Adobe RGB (1998) matrices (D65 white point)
+# Adobe RGB (1998) matrices, to XYZ at D50
 # Source: DNG SDK 1.7.1 dng_color_space.cpp lines 568-570
 # dng_space_AdobeRGB::SetMatrixToPCS
-ADOBERGB_TO_XYZ_D65 = np.array(
+# Adobe RGB's own white is D65, but this is the SDK's matrix to its profile
+# connection space, D50, with the adaptation to D50 in it: its columns sum
+# to D50's white, (0.9642, 1, 0.8250). A conversion from a D65 space adapts
+# to D50 before it, as the SDK's conversions through that space do.
+ADOBERGB_TO_XYZ_D50 = np.array(
     [[0.6097, 0.2053, 0.1492], [0.3111, 0.6257, 0.0632], [0.0195, 0.0609, 0.7446]],
     dtype=np.float32,
 )
 
-XYZ_D65_TO_ADOBERGB = np.linalg.inv(ADOBERGB_TO_XYZ_D65)
+XYZ_D50_TO_ADOBERGB = np.linalg.inv(ADOBERGB_TO_XYZ_D50)
 
 SRGB_TO_XYZ_D65 = np.array(
     [

@@ -11,19 +11,21 @@ from typing import Any
 import numpy as np
 from numpy.typing import DTypeLike
 
-from .._array import ArithmeticOperand, Array, ArrayLike
+from .._array import ArithmeticOperand, Array, ArrayLike, _constant_operands
 from .._engines import ops as catalog
 from .._engines.build import emit
 from .._engines.ops import CatalogOp
 from .._operands import (
     _binary_function,
     _bitwise_unary,
+    _comparison,
     _copy_integral_unary,
     _float_unary,
     _is_bool,
     _is_integer,
     _logical_binary,
     _logical_operand,
+    _numpy_result_dtype,
 )
 from ._catalog_doc import with_catalog_definition
 
@@ -38,13 +40,23 @@ def _arithmetic_function(
     """``array_op`` of ``x1`` and ``x2``, through ``Array._scalar_op``
     with the scalar op ``scalar_op``. ``x1`` is ingested when neither
     is an Array. A constant first is the scalar op's ``reverse`` when the
-    op has one; the other ops are commutative."""
+    op has one; the other ops are commutative. Two scalars raise
+    ``NotImplementedError``, after NumPy's own error where it raises one,
+    since NumPy gives a zero-dimensional array."""
+    name = array_op.meta.name
+    _constant_operands(name, x1, x2)
     if isinstance(x1, Array):
         return x1._scalar_op(scalar_op, array_op, x2, dtype=dtype)
     if isinstance(x2, Array):
         reverse = any(item["key"] == "reverse" for item in scalar_op.attr_specs)
         return x2._scalar_op(scalar_op, array_op, x1, reverse=reverse, dtype=dtype)
-    return Array(np.asarray(x1))._scalar_op(scalar_op, array_op, x2, dtype=dtype)
+    if np.ndim(x1) == np.ndim(x2) == 0:
+        _numpy_result_dtype(name, x1, x2)
+        raise NotImplementedError(
+            f"{name} of two scalars is a zero-dimensional array, which mu.Array "
+            f"does not hold; call np.{name}"
+        )
+    return Array(x1)._scalar_op(scalar_op, array_op, x2, dtype=dtype)
 
 
 @with_catalog_definition(catalog.add)
@@ -109,7 +121,45 @@ def logical_xor(x1: ArrayLike, x2: ArrayLike) -> "Array":
 @with_catalog_definition(catalog.logical_not)
 def logical_not(x: ArrayLike) -> "Array":
     """NumPy's ``logical_not``."""
+    _constant_operands("logical_not", x)
     return emit(catalog.logical_not, _logical_operand(x))
+
+
+@with_catalog_definition(catalog.equal)
+def equal(x1: Any, x2: Any) -> "Array":
+    """NumPy's ``equal``. A complex constant, and a constant array of
+    strings or objects, raise ``NotImplementedError``."""
+    return _comparison(catalog.equal, np.equal, x1, x2)
+
+
+@with_catalog_definition(catalog.not_equal)
+def not_equal(x1: Any, x2: Any) -> "Array":
+    """NumPy's ``not_equal``. The rules are in ``equal``'s definition."""
+    return _comparison(catalog.not_equal, np.not_equal, x1, x2)
+
+
+@with_catalog_definition(catalog.less)
+def less(x1: Any, x2: Any) -> "Array":
+    """NumPy's ``less``. The rules are in ``equal``'s definition."""
+    return _comparison(catalog.less, np.less, x1, x2)
+
+
+@with_catalog_definition(catalog.less_equal)
+def less_equal(x1: Any, x2: Any) -> "Array":
+    """NumPy's ``less_equal``. The rules are in ``equal``'s definition."""
+    return _comparison(catalog.less_equal, np.less_equal, x1, x2)
+
+
+@with_catalog_definition(catalog.greater)
+def greater(x1: Any, x2: Any) -> "Array":
+    """NumPy's ``greater``. The rules are in ``equal``'s definition."""
+    return _comparison(catalog.greater, np.greater, x1, x2)
+
+
+@with_catalog_definition(catalog.greater_equal)
+def greater_equal(x1: Any, x2: Any) -> "Array":
+    """NumPy's ``greater_equal``. The rules are in ``equal``'s definition."""
+    return _comparison(catalog.greater_equal, np.greater_equal, x1, x2)
 
 
 @with_catalog_definition(catalog.bitwise_and)
@@ -212,6 +262,54 @@ def floor_divide(
     """
     return _arithmetic_function(
         catalog.floor_div_scalar, catalog.floor_divide, x1, x2, dtype
+    )
+
+
+@with_catalog_definition(catalog.remainder)
+def remainder(
+    x1: ArithmeticOperand, x2: ArithmeticOperand, *, dtype: DTypeLike | None = None
+) -> "Array":
+    """NumPy's ``remainder``: ``x1 % x2``. ``mod`` is this function.
+    ``dtype`` is NumPy's, with a constant cast to it as NumPy casts it.
+
+    A constant operand runs the catalog op ``remainder_scalar``, with the
+    same rules. Where NumPy gives float64, as for a Python ``float``
+    beside an integer, the result is float32. A result NumPy gives in
+    another dtype than uint8, uint16, float16 or float32, such as int8 for
+    two bools, raises ``NotImplementedError``.
+    """
+    return _arithmetic_function(
+        catalog.remainder_scalar, catalog.remainder, x1, x2, dtype
+    )
+
+
+mod = remainder
+
+
+@with_catalog_definition(catalog.fmod)
+def fmod(
+    x1: ArithmeticOperand, x2: ArithmeticOperand, *, dtype: DTypeLike | None = None
+) -> "Array":
+    """NumPy's ``fmod``. ``dtype`` is NumPy's, with a constant cast to it
+    as NumPy casts it.
+
+    A constant operand runs the catalog op ``fmod_scalar``, with the same
+    rules. Where NumPy gives float64, as for a Python ``float`` beside an
+    integer, the result is float32. A result NumPy gives in another dtype
+    than uint8, uint16, float16 or float32 raises ``NotImplementedError``.
+    """
+    return _arithmetic_function(catalog.fmod_scalar, catalog.fmod, x1, x2, dtype)
+
+
+def divmod(
+    x1: ArithmeticOperand, x2: ArithmeticOperand, *, dtype: DTypeLike | None = None
+) -> tuple["Array", "Array"]:
+    """NumPy's ``divmod``: the pair ``(floor_divide(x1, x2), remainder(x1,
+    x2))``, each with its own rules. ``dtype`` is NumPy's, the dtype of
+    both."""
+    return (
+        floor_divide(x1, x2, dtype=dtype),
+        remainder(x1, x2, dtype=dtype),
     )
 
 
@@ -367,7 +465,7 @@ def negative(x: ArrayLike) -> "Array":
     saturates, so every sample is 0, where NumPy wraps. A bool raises
     NumPy's ``TypeError``."""
     if not isinstance(x, Array):
-        x = Array(np.asarray(x))
+        x = Array(x)
     if _is_bool(x.dtype):
         raise TypeError(
             "boolean negative, the `-` operator, is not supported, use "
@@ -448,8 +546,9 @@ def clip(
             "Passing `min` or `max` keyword argument when "
             "`a_min` and `a_max` are provided is forbidden."
         )
+    _constant_operands("clip", a_min, a_max)
     if not isinstance(x, Array):
-        x = Array(np.asarray(x))
+        x = Array(x)
     if _is_integer(x.dtype):
         info = np.iinfo(x.dtype)
         if type(a_min) is int and a_min <= int(info.min):
@@ -481,7 +580,7 @@ def round(x: ArrayLike, decimals: int = 0) -> "Array":
     """
     decimals = operator.index(decimals)
     if not isinstance(x, Array):
-        x = Array(np.asarray(x))
+        x = Array(x)
     if _is_bool(x.dtype):
         if decimals == 0:
             return rint(x)
@@ -525,7 +624,7 @@ def power(
     ``uint8 * 2.0``.
     """
     return _binary_function(
-        catalog.power, base, exponent, dtype, _POWER_DTYPES, fast=bool(fast)
+        catalog.power, base, exponent, dtype, _ARITHMETIC_DTYPES, fast=bool(fast)
     )
 
 
@@ -534,4 +633,4 @@ pow = power
 _SHIFT_DTYPES = (np.dtype(np.uint8), np.dtype(np.uint16))
 _BITWISE_DTYPES = (np.dtype(np.bool_), *_SHIFT_DTYPES)
 _FLOAT_DTYPES = (np.dtype(np.float16), np.dtype(np.float32))
-_POWER_DTYPES = (*_SHIFT_DTYPES, *_FLOAT_DTYPES)
+_ARITHMETIC_DTYPES = (*_SHIFT_DTYPES, *_FLOAT_DTYPES)

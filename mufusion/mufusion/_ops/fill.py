@@ -12,7 +12,7 @@ from typing import Any, Tuple
 import numpy as np
 from numpy.typing import DTypeLike
 
-from .._array import Array, ArrayLike, _empty_array
+from .._array import Array, ArrayLike, _empty_array, _values_only
 from .._engines import ops as catalog
 from .._engines.build import emit
 from .._meta import ArrayMeta, _as_shape, _meta_from_shape, supported_dtype
@@ -20,21 +20,19 @@ from .geometry import broadcast_to
 
 
 def _dtype_from_fill(fill_value: Any) -> np.dtype:
-    """Element type of ``fill_value`` when ``full(..., dtype=None)``."""
-    if isinstance(fill_value, bool):
-        return np.dtype(np.bool_)
-    if isinstance(fill_value, np.generic) or (
-        isinstance(fill_value, np.ndarray) and fill_value.ndim == 0
-    ):
-        return supported_dtype(np.asarray(fill_value).dtype)
-    if isinstance(fill_value, np.ndarray):
-        try:
-            return supported_dtype(fill_value.dtype)
-        except ValueError:
-            pass
-    if isinstance(fill_value, (int, float, list, tuple)):
+    """The dtype of ``full(..., dtype=None)``: NumPy's, the dtype of
+    ``np.asarray(fill_value)``, with float32 for float64."""
+    dtype = np.asarray(fill_value).dtype
+    if dtype == np.float64:
         return np.dtype(np.float32)
-    raise TypeError(f"unsupported fill_value type: {type(fill_value).__name__}")
+    try:
+        return supported_dtype(dtype)
+    except NotImplementedError:
+        raise NotImplementedError(
+            f"full with the fill value {fill_value!r} and no dtype is {dtype.name} in "
+            "NumPy, which mufusion does not store; pass dtype=np.float32, or another "
+            "dtype mufusion stores"
+        ) from None
 
 
 def _fill_samples(fill_value: Any, channels: int) -> list[float]:
@@ -64,16 +62,27 @@ def _emit_fill(meta: ArrayMeta, fill_value: Any) -> "Array":
 
 def zeros(shape: Any, dtype: DTypeLike = np.float32) -> "Array":
     """Lazy array filled with 0. Same arguments as ``numpy.zeros`` for image rank."""
+    _values_only(shape, "mu.zeros's shape")
     return _emit_fill(_meta_from_shape(_as_shape(shape), supported_dtype(dtype)), 0)
 
 
 def ones(shape: Any, dtype: DTypeLike = np.float32) -> "Array":
     """Lazy array filled with 1. Same arguments as ``numpy.ones`` for image rank."""
+    _values_only(shape, "mu.ones's shape")
     return _emit_fill(_meta_from_shape(_as_shape(shape), supported_dtype(dtype)), 1)
 
 
 def full(shape: Any, fill_value: Any, dtype: DTypeLike | None = None) -> "Array":
-    """Lazy array filled with a constant. Same arguments as ``numpy.full`` for image rank."""
+    """Lazy array filled with a constant. Same arguments as ``numpy.full`` for image rank.
+
+    With no ``dtype``, the dtype is NumPy's, the dtype of the fill value,
+    with float32 for a Python float. A Python int is int64 in NumPy, which
+    mufusion does not store, so ``full(shape, 5)`` raises
+    ``NotImplementedError``; ``full(shape, 5, dtype=np.float32)`` is NumPy's
+    result.
+    """
+    _values_only(shape, "mu.full's shape")
+    _values_only(fill_value, "mu.full's fill_value")
     et = supported_dtype(dtype) if dtype is not None else _dtype_from_fill(fill_value)
     return _emit_fill(_meta_from_shape(_as_shape(shape), et), fill_value)
 
@@ -111,24 +120,39 @@ def arange(
     stop: Any = None,
     step: Any = 1,
     *,
-    dtype: DTypeLike = np.float32,
+    dtype: DTypeLike | None = None,
 ) -> "Array":
     """Samples ``start + i * step`` for ``i`` below ``ceil((stop - start) / step)``.
 
     One argument is the stop, with start 0 and step 1, as in ``numpy.arange``.
-    The samples are computed in float32, so they can differ from NumPy's
+    With no ``dtype``, a float argument gives float32 where NumPy gives
+    float64, and integer arguments raise ``NotImplementedError``, since
+    NumPy's result is int64, which mufusion does not store:
+    ``arange(5, dtype=np.float32)`` is NumPy's result. The samples are
+    computed in float32, so a float result can differ from NumPy's
     float64 by a few float32 rounding steps. ``uint8`` and ``uint16``
-    saturate where NumPy wraps. A step of 0 raises. An empty range raises:
-    there are no empty images.
+    saturate where NumPy wraps. A step of 0 raises.
     """
+    for name, value in (("start", start), ("stop", stop), ("step", step)):
+        _values_only(value, f"mu.arange's {name}")
 
     def require_number(value: Any, name: str) -> float:
-        """A real Python or NumPy number. A sequence raises."""
-        if isinstance(value, (bool, np.bool_, str, bytes)):
+        """A real Python or NumPy number, or a bool, as NumPy takes them.
+        A sequence raises TypeError, as in NumPy. A complex number raises
+        NotImplementedError with no dtype, since NumPy's result is complex,
+        and NumPy's TypeError with one."""
+        if isinstance(value, (str, bytes)):
             raise TypeError(f"arange {name} must be a number")
         arr = np.asarray(value)
-        if arr.ndim != 0 or arr.dtype.kind not in "iuf":
+        if arr.ndim != 0 or arr.dtype.kind not in "biufc":
             raise TypeError(f"arange {name} must be a number")
+        if arr.dtype.kind == "c":
+            if dtype is None:
+                raise NotImplementedError(
+                    "arange of a complex number is complex in NumPy, which mufusion "
+                    "does not store"
+                )
+            raise TypeError(f"arange {name} must be a real number, not complex")
         return float(arr)
 
     if stop is None:
@@ -140,6 +164,16 @@ def arange(
     if step_v == 0.0:
         raise ZeroDivisionError("arange step must not be 0")
     count = max(math_ceil((stop_v - start_v) / step_v), 0)
+    if dtype is None:
+        if not any(
+            np.asarray(value).dtype.kind == "f" for value in (start, stop, step)
+        ):
+            raise NotImplementedError(
+                "arange of integers with no dtype is int64 in NumPy, which mufusion "
+                "does not store; pass dtype=np.float32, or another dtype mufusion "
+                "stores, such as arange(5, dtype=np.float32)"
+            )
+        dtype = np.float32
     numpy_dtype = supported_dtype(dtype)
     if np.issubdtype(numpy_dtype, np.integer):
         # NumPy stores start and start + step as the integer dtype, then
@@ -196,6 +230,8 @@ def linspace(
     computed in float32, so they can differ from NumPy by a few float32
     rounding steps.
     """
+    for name, value in (("start", start), ("stop", stop), ("num", num)):
+        _values_only(value, f"mu.linspace's {name}")
     if isinstance(num, bool) or isinstance(axis, bool):
         raise TypeError("linspace num and axis must be ints")
     try:
@@ -236,6 +272,7 @@ def full_like(
     array: "Array", fill_value: Any, dtype: DTypeLike | None = None
 ) -> "Array":
     """Lazy constant with ``array``'s shape. ``dtype`` defaults to the reference."""
+    _values_only(fill_value, "mu.full_like's fill_value")
     et = array.dtype if dtype is None else supported_dtype(dtype)
     return full(array.shape, fill_value, dtype=et)
 

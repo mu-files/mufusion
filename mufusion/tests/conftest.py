@@ -3,6 +3,8 @@
 
 """Pytest configuration for the mufusion tests."""
 
+from engine_runs import internal_engine_runs  # noqa: F401
+
 from mufusion._engines.core import _engine_load
 
 

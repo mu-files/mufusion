@@ -9,7 +9,13 @@ from typing import Any, Sequence
 import numpy as np
 from numpy.typing import DTypeLike
 
-from .._array import Array, ArrayLike, _reshape_layout
+from .._array import (
+    Array,
+    ArrayLike,
+    _constant_operands,
+    _reshape_layout,
+    _values_only,
+)
 from .._engines import ops as catalog
 from .._engines.build import emit
 from .._meta import _meta_from_shape, supported_dtype
@@ -67,9 +73,10 @@ def matmul(
     no ``offset``, and ``precision`` set on it.
     """
     precision = _precision(precision)
+    _constant_operands("matmul", x1, x2)
     if _matmul_array_is_second(x1, x2):
         return _matmul_matrix_first(_matmul_constant(x1, 0), x2, dtype, precision)
-    array = x1 if isinstance(x1, Array) else Array(np.asarray(x1))
+    array = x1 if isinstance(x1, Array) else Array(x1)
     return _matmul_array_first(array, _matmul_constant(x2, 1), dtype, precision)
 
 
@@ -87,30 +94,18 @@ def _precision(precision: Any) -> str:
     return precision
 
 
-def _is_lazy(operand: Any) -> bool:
-    return isinstance(operand, Array) and operand._node is not None
-
-
 def _matmul_array_is_second(x1: Any, x2: Any) -> bool:
-    """Whether ``x2`` is the array and ``x1`` the matrix in ``x1 @ x2``.
-    A computed ``x2`` is the array unless ``x1`` is computed too. A concrete
-    ``x2`` is the array when ``x1`` is not an ``mu.Array`` and has at most
-    2 axes, so ``M @ mu.Array(v)`` and ``rgb @ mu.Array(M)`` both work."""
-    if not isinstance(x2, Array):
-        return False
-    if _is_lazy(x2):
-        return not _is_lazy(x1)
-    return not isinstance(x1, Array) and np.ndim(x1) <= 2
+    """Whether ``x2`` is the array and ``x1`` the matrix in ``x1 @ x2``: an
+    ``mu.Array`` ``x2`` beside an ``x1`` that is not one and has at most 2
+    axes, as in ``M @ mu.Array(v)``. The matrix takes values, so an
+    ``mu.Array`` in its place, as in ``rgb @ mu.Array(M)``, raises."""
+    return isinstance(x2, Array) and not isinstance(x1, Array) and np.ndim(x1) <= 2
 
 
 def _matmul_constant(operand: Any, index: int) -> np.ndarray:
     """``operand`` as the constant matrix of a matmul, where ``index`` is
     its position in ``x1 @ x2``."""
-    if _is_lazy(operand):
-        raise NotImplementedError(
-            "matmul with a computed mu.Array as the matrix is not supported yet; "
-            "realize() the matrix first"
-        )
+    _values_only(operand, "matmul's matrix")
     matrix = np.asarray(operand)
     if matrix.dtype.kind not in "biuf":
         raise TypeError(f"matmul: expected an array of numbers, got {operand!r}")
@@ -206,7 +201,7 @@ def _matmul_result_dtype(
         return np.dtype(np.float32)
     try:
         return supported_dtype(dtype)
-    except ValueError:
+    except NotImplementedError:
         raise NotImplementedError(
             f"matmul of a {array_dtype.name} array and a {matrix_dtype.name} matrix is "
             f"{dtype.name} in NumPy, which mufusion does not store; give the matrix "
@@ -310,7 +305,7 @@ def convert_colormodel(
     """
     src_name = _color_model_name(src_model, "src_model")
     dst_name = _color_model_name(dst_model, "dst_model")
-    array = src if isinstance(src, Array) else Array(np.asarray(src))
+    array = src if isinstance(src, Array) else Array(src)
     out_dtype = array.dtype if dtype is None else supported_dtype(dtype)
     if _is_bool(array.dtype) or _is_bool(out_dtype):
         raise NotImplementedError(

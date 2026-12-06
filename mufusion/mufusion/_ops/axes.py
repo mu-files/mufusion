@@ -11,7 +11,7 @@ from typing import Any, Optional, Tuple
 import numpy as np
 from numpy.lib.array_utils import normalize_axis_index, normalize_axis_tuple
 
-from .._array import Array, ArrayLike, _empty_array, _reshape_layout
+from .._array import Array, ArrayLike, _empty_array, _reshape_layout, _values_only
 from .._engines import ops as catalog
 from .._engines.build import emit
 from .._engines.ops import Op
@@ -26,6 +26,8 @@ def rot90(m: ArrayLike, k: int = 1, axes: Tuple[int, int] = (0, 1)) -> "Array":
     rows and the columns is ``orientation``, per channel on a CHW array. Any
     other quarter turn is a flip and a permutation.
     """
+    _values_only(k, "mu.rot90's k")
+    _values_only(axes, "mu.rot90's axes")
     m = Array(m)
     axes = tuple(axes)
     ndim = m.meta.ndim
@@ -255,6 +257,7 @@ def reshape(a: ArrayLike, /, shape: Any, order: str = "C") -> "Array":
     A 3- or 4-axis result has its channels on the last axis. Only
     ``order="C"`` is supported.
     """
+    _values_only(shape, "mu.reshape's shape")
     a = Array(a)
     if order != "C":
         raise NotImplementedError(

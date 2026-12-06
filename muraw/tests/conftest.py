@@ -25,6 +25,20 @@ HAS_VNG = importlib.util.find_spec("muraw_demosaic") is not None
 HAS_RCD = HAS_VNG and importlib.util.find_spec("muraw_demosaic._rcd") is not None
 
 
+def _mufusion_engine_runs():
+    """mufusion's ``tests/engine_runs.py``, from this checkout. Its fixture
+    fails a test in which mufusion's own code ran the engine, which muraw's
+    tests reach through many more paths than mufusion's do."""
+    path = Path(__file__).resolve().parents[2] / "mufusion" / "tests" / "engine_runs.py"
+    spec = importlib.util.spec_from_file_location("mufusion_engine_runs", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+internal_engine_runs = _mufusion_engine_runs().internal_engine_runs
+
+
 def pytest_report_header(config):
     """The engine binary the tests run on: a local build in mufusion's
     ``_binaries/local/`` when there is one, else CI's."""

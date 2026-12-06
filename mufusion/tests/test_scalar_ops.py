@@ -34,15 +34,10 @@ def _source(dtype: str) -> np.ndarray:
     return rng.uniform(-2.0, 2.0, (5, 9)).astype(dtype)
 
 
-def _check(got: mu.Array, want: np.ndarray, max_ulp: int = 0) -> None:
-    """``max_ulp`` is 2 for division: the kernels build with fast math, which
-    lets a division become a multiply by the reciprocal, and lets GCC on x86
-    and MSVC compute that reciprocal from an estimate."""
+def _check(got: mu.Array, want: np.ndarray) -> None:
+    """``got`` has ``want``'s dtype and values, a division's included."""
     assert got.dtype == want.dtype
-    if max_ulp:
-        np.testing.assert_array_max_ulp(np.asarray(got), want, maxulp=max_ulp)
-    else:
-        np.testing.assert_array_equal(np.asarray(got), want)
+    np.testing.assert_array_equal(np.asarray(got), want)
 
 
 @pytest.mark.parametrize("dtype", ["uint8", "uint16", "float16", "float32"])
@@ -61,7 +56,34 @@ def test_a_float_constant_matches_numpy(dtype, name, reflected):
     if dtype in ("uint8", "uint16"):
         f32 = src.astype(np.float32)
         want = fn(np.float32(const), f32) if reflected else fn(f32, np.float32(const))
-    _check(got, want, max_ulp=2 if name == "div" else 0)
+    _check(got, want)
+
+
+_FLOAT16_OPS = {
+    **_OPS,
+    "floordiv": operator.floordiv,
+    "minimum": np.minimum,
+    "maximum": np.maximum,
+}
+
+
+@pytest.mark.parametrize("name", list(_FLOAT16_OPS))
+@pytest.mark.parametrize("reflected", [False, True])
+@pytest.mark.parametrize("const", [0.1, 1 / 3, 2.2e-5])
+def test_a_float16_array_rounds_a_constant_to_float16_as_numpy_does(
+    name, reflected, const
+):
+    """NumPy casts a Python float beside a float16 array to float16, so
+    ``x / 0.1`` divides by 0.0999755859375."""
+    src = np.random.default_rng(3).uniform(-4.0, 4.0, (8, 41, 3)).astype(np.float16)
+    fn = _FLOAT16_OPS[name]
+    if reflected:
+        got = fn(const, mu.Array(src))
+        want = fn(const, src)
+    else:
+        got = fn(mu.Array(src), const)
+        want = fn(src, const)
+    _check(got, want)
 
 
 @pytest.mark.parametrize("dtype", ["uint8", "uint16"])
@@ -81,9 +103,9 @@ def test_an_int_constant_keeps_the_integer_dtype_and_saturates(dtype, name, refl
 def test_integer_division_gives_float32(dtype):
     src = _source(dtype) + 1
     got = mu.Array(src) / 3
-    _check(got, src.astype(np.float32) / np.float32(3), max_ulp=2)
+    _check(got, src.astype(np.float32) / np.float32(3))
     got = 3 / mu.Array(src)
-    _check(got, np.float32(3) / src.astype(np.float32), max_ulp=2)
+    _check(got, np.float32(3) / src.astype(np.float32))
 
 
 @pytest.mark.parametrize("dtype", ["uint8", "uint16"])

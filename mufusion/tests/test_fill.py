@@ -43,10 +43,24 @@ def test_full_scalar_uint8():
     np.testing.assert_array_equal(t.realize(), np.full((2, 2), 128, dtype=np.uint8))
 
 
-def test_full_default_dtype_python_int_is_float32():
-    t = mu.full((2, 2), 128)
-    assert t.dtype == np.float32
-    np.testing.assert_array_equal(t.realize(), np.full((2, 2), 128, dtype=np.float32))
+@pytest.mark.parametrize("fill_value", (128, np.int64(128), [1, 2, 3], "a", 1j))
+def test_full_with_no_dtype_of_a_value_mu_does_not_store_is_not_implemented(
+    fill_value,
+):
+    """NumPy's dtype is the fill value's: int64 for a Python int, which mu
+    does not store."""
+    assert np.full((2, 2, 3), fill_value).dtype not in (np.float64, np.float32)
+    with pytest.raises(NotImplementedError, match="dtype=np.float32"):
+        mu.full((2, 2, 3), fill_value)
+
+
+@pytest.mark.parametrize("fill_value", (2.5, [1.0, 2.0, 3.0], True, np.float16(2.5)))
+def test_full_with_no_dtype_takes_the_fill_value_s(fill_value):
+    """NumPy's dtype, with float32 where NumPy's is float64."""
+    got = mu.full((2, 2, 3), fill_value)
+    want = np.full((2, 2, 3), fill_value)
+    assert got.dtype == (np.float32 if want.dtype == np.float64 else want.dtype)
+    np.testing.assert_array_equal(got.realize(), want.astype(got.dtype))
 
 
 def test_full_inherits_numpy_scalar_dtype():

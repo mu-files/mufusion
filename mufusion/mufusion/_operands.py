@@ -10,11 +10,19 @@ from typing import Any, Optional, Tuple
 import numpy as np
 from numpy.typing import DTypeLike
 
-from ._array import Array, ArrayLike, _reshape_layout
+from ._array import (
+    Array,
+    ArrayLike,
+    _constant_operands,
+    _empty_array,
+    _numpy_shape,
+    _reshape_layout,
+    _stand_in,
+)
 from ._engines import ops as catalog
 from ._engines.build import OpNode, emit, out_dtype
 from ._engines.ops import CatalogOp, Op
-from ._meta import ArrayMeta, supported_dtype
+from ._meta import SUPPORTED_DTYPES, ArrayMeta, supported_dtype
 
 
 def _engine_readable(meta: ArrayMeta) -> bool:
@@ -133,14 +141,14 @@ def _operand_array(value: Any, dtype: np.dtype) -> "Array":
 
 def _float_unary(spec: CatalogOp, x: ArrayLike) -> "Array":
     if not isinstance(x, Array):
-        x = Array(np.asarray(x))
+        x = Array(x)
     return emit(spec, x)
 
 
 def _copy_integral_unary(spec: CatalogOp, x: ArrayLike) -> "Array":
     """``spec`` of ``x``. A bool or integer array is returned unchanged."""
     if not isinstance(x, Array):
-        x = Array(np.asarray(x))
+        x = Array(x)
     if x.dtype.kind != "f":
         return x
     return emit(spec, x)
@@ -151,6 +159,7 @@ def _bitwise_unary(spec: CatalogOp, ufunc: Any, x: Any) -> "Array":
 
     A float raises ``TypeError``, NumPy's own. ``bitwise_count`` writes uint8.
     """
+    _constant_operands(spec.meta.name, x)
     dtype = _operand_dtype(x)
     ufunc(np.empty(0, dtype))
     if dtype not in (
@@ -171,6 +180,7 @@ def _logical_binary(spec: CatalogOp, x1: Any, x2: Any) -> "Array":
     An Array is read at its own dtype, where a nonzero test gives NumPy's
     answer. A constant is made bool by NumPy.
     """
+    _constant_operands(spec.meta.name, x1, x2)
     first, second = (
         x if isinstance(x, Array) else _logical_operand(np.logical_or(x, False))
         for x in (x1, x2)
@@ -209,6 +219,180 @@ def _broadcast_pair(
     return first, second
 
 
+# Each comparison with its two arguments exchanged: ``a < b`` is ``b > a``.
+_SWAPPED_COMPARISONS = {
+    Op.equal: catalog.equal,
+    Op.not_equal: catalog.not_equal,
+    Op.less: catalog.greater,
+    Op.less_equal: catalog.greater_equal,
+    Op.greater: catalog.less,
+    Op.greater_equal: catalog.less_equal,
+}
+
+
+def _filled(meta: ArrayMeta, answer: bool) -> "Array":
+    """A bool array of ``meta``'s shape and layout that holds ``answer``."""
+    meta = meta.copy(dtype=np.dtype(np.bool_))
+    if meta.size == 0:
+        return _empty_array(meta)
+    return emit(catalog.fill, Array(_meta=meta), value=[float(answer)])
+
+
+def _comparison_bounds(
+    op: Op, dtype: np.dtype, values: np.ndarray
+) -> np.ndarray | bool:
+    """Constants that the comparison ``op`` of each sample of ``dtype``
+    against them answers as against ``values``, float64 numbers NumPy
+    compares at a dtype mu does not store, such as an integer array
+    against a Python float, which NumPy compares in float64.
+
+    For a float ``dtype``, each value becomes the nearest value of
+    ``dtype`` on its side: ``x < 0.1`` is ``x`` less than the smallest
+    float32 at or above 0.1, and a value ``dtype`` does not hold is NaN for
+    ``equal`` and ``not_equal``, which no sample equals. For bool, uint8
+    or uint16 it becomes the integer it means, held in the dtype's range:
+    ``x < 2.5`` is ``x < 3``. Where no integer of the range answers as the
+    value does, as for ``x < 300`` of uint8 or a NaN, a single value gives
+    the answer itself, the same for every sample, and an array of values
+    becomes float32 values between the same integers, which float32 holds
+    exactly: ``x == 2.5`` is ``x == 2.5`` in float32, false everywhere.
+    """
+    is_less, is_greater = (
+        op in (Op.less, Op.greater_equal),
+        op in (Op.less_equal, Op.greater),
+    )
+    if dtype.kind == "f":
+        with np.errstate(all="ignore"):
+            nearest = values.astype(dtype)
+            wide = nearest.astype(np.float64)
+            above = np.nextafter(nearest, np.array(np.inf, dtype))
+            below = np.nextafter(nearest, np.array(-np.inf, dtype))
+        if is_less:
+            return np.where(wide < values, above, nearest)
+        if is_greater:
+            return np.where(wide > values, below, nearest)
+        return np.where(wide == values, nearest, np.array(np.nan, dtype))
+    low, high = (0, 1) if dtype.kind == "b" else (0, np.iinfo(dtype).max)
+    with np.errstate(invalid="ignore"):
+        up, down = np.ceil(values), np.floor(values)
+    nan = np.isnan(values)
+    if is_less:
+        # x < v is x < ceil(v) and x >= v is x >= ceil(v); past the top,
+        # every x is less.
+        outside, past = up > high, op is Op.less
+        bounds = np.maximum(up, low)
+    elif is_greater:
+        # x <= v is x <= floor(v) and x > v is x > floor(v); below the
+        # bottom, every x is greater.
+        outside, past = down < low, op is Op.greater
+        bounds = np.minimum(down, high)
+    else:
+        outside, past = (
+            (values != down) | (values < low) | (values > high),
+            op is Op.not_equal,
+        )
+        bounds = values
+    if not (outside | nan).any():
+        return bounds.astype(dtype)
+    if values.ndim == 0:
+        return bool(past) if outside else op is Op.not_equal
+    with np.errstate(invalid="ignore"):
+        between = np.where(values == down, values, down + 0.5)
+    return np.where(
+        values > high, high + 0.5, np.where(values < low, low - 0.5, between)
+    ).astype(np.float32)
+
+
+def _compare(
+    spec: CatalogOp, operation: Any, array: "Array", other: Any, reverse: bool = False
+) -> "Array":
+    """The comparison ``spec`` of ``array`` and ``other``, NumPy's
+    ``operation(array, other)``, an operator such as ``operator.lt`` or
+    NumPy's function of the same name; with ``reverse``, NumPy's
+    ``operation(other, array)``, and ``spec`` is the comparison with its
+    arguments exchanged.
+
+    NumPy runs ``operation`` on one-sample stand-ins first, so that it
+    raises its own error for a pair it refuses, such as ``<`` of a number
+    and a string. A constant is compared as NumPy compares it, at NumPy's
+    dtype, with a Python number weak (NEP 50): it is made at the dtype
+    NumPy compares in where mufusion stores that dtype, and otherwise the
+    bounds of ``_comparison_bounds`` stand in for it. Where every sample
+    gets one answer, such as ``==`` of a number and ``None`` or of uint8
+    and 300, the result is a fill of it. A complex constant, and an array
+    of strings or objects, raise ``NotImplementedError``.
+    """
+    _constant_operands(spec.meta.name, other)
+    name = spec.meta.name
+    with np.errstate(all="ignore"):
+        pair = (np.zeros((), array.dtype), _stand_in(other))
+        answer = operation(*(pair[::-1] if reverse else pair))
+    _numpy_shape(array, other)
+    if isinstance(other, Array):
+        return emit(spec, *_broadcast_pair(name, array, other))
+    weak = type(other) in (bool, int, float)
+    const = None if weak else np.asarray(other)
+    if const is not None and const.dtype.kind not in "biuf":
+        if other is None or isinstance(other, (str, bytes)):
+            return _filled(array.meta, bool(answer))
+        # NumPy compares an array of objects sample by sample, and raises
+        # for a sample it cannot compare, such as None in ``<``; the
+        # stand-in holds no sample of it.
+        with np.errstate(all="ignore"):
+            pair = (np.zeros((), array.dtype), const)
+            operation(*(pair[::-1] if reverse else pair))
+        raise NotImplementedError(
+            f"{name} of a mu.Array and a {const.dtype.name} constant is not "
+            "implemented; mufusion compares numbers"
+        )
+    dtype = array.dtype
+    if weak:
+        compared = np.result_type(np.zeros((), dtype), other)
+    else:
+        compared = np.result_type(dtype, const.dtype)
+    if compared in SUPPORTED_DTYPES and not (type(other) is int and dtype.kind != "f"):
+        if weak:
+            const = np.array(other, dtype=compared)
+        elif const.dtype not in SUPPORTED_DTYPES:
+            const = const.astype(compared)
+        return emit(spec, *_broadcast_pair(name, array, _logical_operand(const)))
+    if type(other) is int:
+        # Past the dtype's range by one, every comparison answers as it
+        # would at any value further out.
+        const = np.array(min(max(other, -1), 1 << 17))
+    elif weak:
+        const = np.array(other)
+    values = const.astype(np.float64)
+    bounds = _comparison_bounds(spec.meta.op, dtype, values)
+    if isinstance(bounds, bool):
+        return _filled(array.meta, bounds)
+    return emit(spec, *_broadcast_pair(name, array, _logical_operand(bounds)))
+
+
+def _comparison(spec: CatalogOp, ufunc: np.ufunc, x1: Any, x2: Any) -> "Array":
+    """NumPy's comparison ``ufunc`` of ``x1`` and ``x2``, as the op
+    ``spec``. An Array second is compared first, with the comparison of
+    its arguments exchanged. Two constants that are not Arrays are
+    ``NotImplementedError`` when NumPy's result is zero-dimensional, which
+    mu.Array does not hold; otherwise the one of more axes is ingested."""
+    _constant_operands(spec.meta.name, x1, x2)
+    if isinstance(x1, Array):
+        return _compare(spec, ufunc, x1, x2)
+    swapped = _SWAPPED_COMPARISONS[spec.meta.op]
+    if isinstance(x2, Array):
+        return _compare(swapped, ufunc, x2, x1, reverse=True)
+    with np.errstate(all="ignore"):
+        ufunc(_stand_in(x1), _stand_in(x2))
+    if np.ndim(x1) == np.ndim(x2) == 0:
+        raise NotImplementedError(
+            f"{spec.meta.name} of two scalars is a zero-dimensional array, which "
+            f"mu.Array does not hold; call np.{spec.meta.name}"
+        )
+    if np.ndim(x1) >= np.ndim(x2):
+        return _compare(spec, ufunc, Array(x1), x2)
+    return _compare(swapped, ufunc, Array(x2), x1, reverse=True)
+
+
 def _numpy_result_dtype(name: str, x1: Any, x2: Any, **kwargs: Any) -> np.dtype:
     """The dtype NumPy's function ``name`` gives ``x1`` and ``x2``.
 
@@ -244,7 +428,7 @@ def _requested_dtype(spec: CatalogOp, x1: Any, x2: Any, dtype: DTypeLike) -> np.
         result = np.dtype(np.float32)
     try:
         result = supported_dtype(result)
-    except ValueError:
+    except NotImplementedError:
         raise NotImplementedError(
             f"{name} with dtype={result.name} is not supported; mufusion stores "
             "bool, uint8, uint16, float16 and float32"
@@ -281,6 +465,7 @@ def _binary_function(
     attrs, such as ``power``'s ``fast``.
     """
     name = spec.meta.name
+    _constant_operands(name, x1, x2)
     requested = None
     if dtype is not None:
         result = requested = _requested_dtype(spec, x1, x2, dtype)
