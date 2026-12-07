@@ -13,8 +13,9 @@ from numpy.lib.stride_tricks import as_strided
 from numpy.typing import DTypeLike
 
 from ._engines import ops as catalog
-from ._engines.build import OpNode, emit, out_dtype
+from ._engines.build import OpNode
 from ._engines.ops import CatalogOp, Op
+from ._locks import lock_buffer
 from ._meta import (
     ArrayMeta,
     _seal_ndarray,
@@ -136,6 +137,13 @@ def _numpy_shape(array: "Array", other: Any) -> Tuple[int, ...]:
     return np.broadcast_shapes(array.shape, other_shape)
 
 
+def _locks_with(locks: Tuple[Any, ...], arr: np.ndarray) -> Tuple[Any, ...]:
+    """``locks`` and a lock that keeps ``arr``, a caller's ndarray an Array
+    reads, read-only while the Array holds it."""
+    lock = lock_buffer(arr)
+    return locks if lock is None else (*locks, lock)
+
+
 def _with_meta(array: "Array", meta: ArrayMeta) -> "Array":
     """The same buffer or node as ``array``, presented with ``meta``.
 
@@ -156,6 +164,7 @@ def _empty_array(meta: ArrayMeta) -> "Array":
     out._meta = meta
     out._data = _seal_ndarray(np.empty(meta.buffer_shape, meta.dtype))
     out._node = None
+    out._locks = ()
     return out
 
 
@@ -211,6 +220,7 @@ def _reshape_layout(
         out._meta = meta
         out._data = np.reshape(array._data, meta.buffer_shape)
         out._node = None
+        out._locks = array._locks
         return out
     if meta.wire_desc == array.meta.wire_desc:
         return _with_meta(array, meta)
@@ -229,8 +239,12 @@ def _reshape_layout(
 class Array:
     """Lazy array handle: a source buffer and/or an engine op result.
 
-    Do not mutate an array after wrapping it. Ingest seals the array and its
-    ndarray ``.base`` root. ``realize()`` caches pixels on this handle.
+    An Array reads the ndarray it is made from where it is, when it is
+    realized, so that ndarray, and every ndarray along its ``.base``, is
+    read-only for as long as an Array can read it: a write to it raises
+    rather than change a result. Once no Array can read it, as when the
+    names of the Array and of every array computed from it are gone, it
+    is writable again. ``realize()`` caches pixels on this handle.
 
     An Array is never written. An in-place operator, such as ``x += y``,
     gives a new array, ``x + y`` cast to ``x``'s dtype as NumPy casts it,
@@ -257,7 +271,10 @@ class Array:
     does.
     """
 
-    __slots__ = ("_meta", "_data", "_node")
+    # ``_locks`` holds a lock for each caller's ndarray the Array reads
+    # without a node, which keeps that ndarray read-only while the Array
+    # lives (``mufusion/_locks.py``).
+    __slots__ = ("_meta", "_data", "_node", "_locks")
 
     # Unhashable, as an ndarray is: ``==`` compares samples, not handles.
     __hash__ = None  # type: ignore[assignment]
@@ -317,6 +334,7 @@ class Array:
                     "channel_axis= is only valid when ingesting a source buffer"
                 )
             arr = np.asarray(data)
+            locks = _locks_with((), arr)
             if tuple(arr.shape) != _meta.buffer_shape:
                 if not (_meta.ndim <= 1 and tuple(arr.shape) == _meta.shape):
                     raise ValueError(
@@ -325,8 +343,9 @@ class Array:
                     )
                 arr = arr.reshape(_meta.buffer_shape)
             self._meta = _meta
-            self._data = _seal_ndarray(arr)
+            self._data = arr
             self._node = None
+            self._locks = locks
             return
         if data is not None:
             if _node is not None:
@@ -344,6 +363,7 @@ class Array:
                     Array(core, origin=origin, channel_axis=meta.channel_axis), reps
                 )
                 self._take_fields(stretched, stretched._meta)
+                self._locks = _locks_with(self._locks, arr)
                 return
             if origin is not None:
                 row, col = int(origin[0]), int(origin[1])
@@ -351,32 +371,39 @@ class Array:
                     origin=(row, col),
                     canvas=(col, row, meta.width, meta.height),
                 )
+            # The caller's array is locked before it is reshaped or copied:
+            # the .base of a reshape skips any view between it and the
+            # buffer, so a lock of the reshape would leave the caller's view
+            # writable.
+            locks = _locks_with((), arr)
             # A 1D (N,) ndarray is bound as one row, and a zero-dimensional
             # one as one row of one column. Adding leading axes of length 1
-            # is always a view, so this never copies. Other arrays are not
-            # reshaped, because sealing must mark the caller's array.
+            # is always a view, so this never copies.
             if meta.ndim <= 1:
                 arr = arr.reshape(meta.buffer_shape)
             engine = get_default_engine()
             if not engine.is_bindable(arr, meta.channel_axis):
                 source = engine.bound_source(arr, meta.channel_axis)
                 if source is not None:
-                    _seal_ndarray(arr)
                     self._take_fields(source, meta)
+                    self._locks = (*source._locks, *locks)
                     return
                 # "A" copies a misaligned array too. A one-row array can be
                 # C-contiguous and still start on a byte that is not a
-                # multiple of its item size.
-                arr = np.require(arr, requirements=["C", "A"])
+                # multiple of its item size. The copy is mu's own, and stays
+                # read-only.
+                arr = _seal_ndarray(np.require(arr, requirements=["C", "A"]))
             self._meta = meta
-            self._data = _seal_ndarray(arr)
+            self._data = arr
             self._node = None
+            self._locks = locks
         elif _meta is not None:
             if origin is not None:
                 raise ValueError("origin= is only valid for source Arrays")
             self._meta = _meta
             self._data = None
             self._node = _node
+            self._locks = ()
         else:
             raise ValueError("Array requires an ndarray source or _meta=")
 
@@ -389,6 +416,7 @@ class Array:
         self._meta = meta
         self._data = other._data
         self._node = other._node
+        self._locks = other._locks
 
     @property
     def dtype(self) -> np.dtype:
@@ -541,17 +569,15 @@ class Array:
             value in np.zeros((1,) * self.ndim, self.dtype)
         raise _realize_first_error("value in x", "value in x.realize()")
 
-    def _scalar_op(
+    def _arithmetic(
         self,
-        scalar_op: CatalogOp,
         array_op: CatalogOp,
         other: ArithmeticOperand,
         reverse: bool = False,
         dtype: DTypeLike | None = None,
     ) -> "Array":
-        """``self`` and ``other`` with the scalar op ``scalar_op``, or
-        ``array_op`` when ``other`` is an Array or a constant that is not
-        one value or one per channel. ``reverse`` puts ``other`` first.
+        """The op ``array_op`` of ``self`` and ``other``. ``reverse`` puts
+        ``other`` first.
 
         The result dtype is NumPy's, with float32 where NumPy writes
         float64: a Python int keeps the array's dtype and a Python float
@@ -559,10 +585,15 @@ class Array:
         constant promotes by its dtype. A Python int outside an unsigned
         array's range raises OverflowError, as in NumPy. ``dtype`` is
         NumPy's ``dtype=``: the result dtype, with a constant cast to it
-        as NumPy casts it. The op reads the array as it is; it is not cast
-        first. Integer results saturate instead of wrapping.
+        as NumPy casts it. A constant is an Array of the result dtype, a
+        source the node reads as its other input, so one value is a
+        one-pixel array; the op reads the array as it is, not cast first.
+        A constant ndarray of at most 64 bytes is copied, and a larger one
+        is read-only while the node can read it (``_constant_array``).
+        Integer results saturate instead of wrapping.
         """
         _constant_operands(array_op.meta.name, other)
+        constant = other
         requested = None
         if dtype is not None:
             first, second = (other, self) if reverse else (self, other)
@@ -575,14 +606,15 @@ class Array:
             if built is not None:
                 return built
         if requested is None and _is_bool(self.dtype) and _operand_is_bool(other):
-            other = _logical_operand(other)
+            if not isinstance(other, Array):
+                other = _constant_array(other, np.asarray(other))
             first, second = (other, self) if reverse else (self, other)
             return _elementwise(array_op, first, second)
         if not isinstance(other, Array):
             const = np.asarray(other)
             if const.dtype.kind not in "biuf":
                 raise TypeError(
-                    f"{scalar_op.meta.name}: expected a number, an array of numbers, or an Array, "
+                    f"{array_op.meta.name}: expected a number, an array of numbers, or an Array, "
                     f"got {other!r}"
                 )
             if requested is not None:
@@ -614,25 +646,15 @@ class Array:
                         f"dtype, such as np.asarray(values, dtype=np.{self.dtype.name}), "
                         "or pass a Python number"
                     ) from None
-            scalar = _scalar_values(self._meta, const)
-            if scalar is not None:
-                values, per_frame = scalar
-                attrs: dict[str, Any] = {"value": values}
-                if per_frame:
-                    attrs["per_frame"] = True
-                if reverse:
-                    attrs["reverse"] = True
-                # The op casts the array to a wider dtype attr as it reads it.
-                if dtype != out_dtype(scalar_op, self, None):
-                    attrs["dtype"] = dtype.name
-                return emit(scalar_op, self, **attrs)
             channel_axis = (
                 self.meta.channel_axis if const.ndim == self.meta.ndim else None
             )
-            other = Array(
-                np.ascontiguousarray(const, dtype=dtype),
-                channel_axis=channel_axis,
-            )
+            # A constant past the dtype's range is inf, as NumPy's cast
+            # gives, with no warning: where mu computes in float32 and NumPy
+            # in float64, NumPy's result does not overflow.
+            with np.errstate(over="ignore"):
+                const = np.asarray(const, dtype=dtype)
+            other = _constant_array(constant, const, channel_axis)
         first, second = (other, self) if reverse else (self, other)
         return _elementwise(array_op, first, second, requested)
 
@@ -649,38 +671,34 @@ class Array:
         return absolute(self)
 
     def __add__(self, other: ArithmeticOperand) -> "Array":
-        return self._scalar_op(catalog.add_scalar, catalog.add, other)
+        return self._arithmetic(catalog.add, other)
 
     def __radd__(self, other: ArithmeticOperand) -> "Array":
-        return self._scalar_op(catalog.add_scalar, catalog.add, other)
+        return self._arithmetic(catalog.add, other, reverse=True)
 
     def __sub__(self, other: ArithmeticOperand) -> "Array":
-        return self._scalar_op(catalog.sub_scalar, catalog.subtract, other)
+        return self._arithmetic(catalog.subtract, other)
 
     def __rsub__(self, other: ArithmeticOperand) -> "Array":
-        return self._scalar_op(
-            catalog.sub_scalar, catalog.subtract, other, reverse=True
-        )
+        return self._arithmetic(catalog.subtract, other, reverse=True)
 
     def __mul__(self, other: ArithmeticOperand) -> "Array":
-        return self._scalar_op(catalog.mul_scalar, catalog.multiply, other)
+        return self._arithmetic(catalog.multiply, other)
 
     def __rmul__(self, other: ArithmeticOperand) -> "Array":
-        return self._scalar_op(catalog.mul_scalar, catalog.multiply, other)
+        return self._arithmetic(catalog.multiply, other, reverse=True)
 
     def __truediv__(self, other: ArithmeticOperand) -> "Array":
-        return self._scalar_op(catalog.div_scalar, catalog.divide, other)
+        return self._arithmetic(catalog.divide, other)
 
     def __rtruediv__(self, other: ArithmeticOperand) -> "Array":
-        return self._scalar_op(catalog.div_scalar, catalog.divide, other, reverse=True)
+        return self._arithmetic(catalog.divide, other, reverse=True)
 
     def __floordiv__(self, other: ArithmeticOperand) -> "Array":
-        return self._scalar_op(catalog.floor_div_scalar, catalog.floor_divide, other)
+        return self._arithmetic(catalog.floor_divide, other)
 
     def __rfloordiv__(self, other: ArithmeticOperand) -> "Array":
-        return self._scalar_op(
-            catalog.floor_div_scalar, catalog.floor_divide, other, reverse=True
-        )
+        return self._arithmetic(catalog.floor_divide, other, reverse=True)
 
     def __mod__(self, other: ArithmeticOperand) -> "Array":
         return remainder(self, other)
@@ -1188,13 +1206,12 @@ from ._indexing import (  # noqa: E402
 )
 from ._operands import (  # noqa: E402
     _compare,
+    _constant_array,
     _elementwise,
     _is_bool,
-    _logical_operand,
     _operand_is_bool,
     _requested_dtype,
     _same_shape_binary,
-    _scalar_values,
 )
 from ._ops.axes import reshape, squeeze, swapaxes, transpose  # noqa: E402
 from ._ops.color import matmul  # noqa: E402

@@ -8,6 +8,7 @@ import pytest
 
 import mufusion as mu
 from mufusion._array import Array
+from mufusion._engines.ops import Op
 
 
 def _stack(
@@ -142,23 +143,21 @@ def test_binary_ops_broadcast_like_numpy(other):
     )
 
 
-def test_per_frame_scalars_send_one_value_per_frame():
+def test_a_constant_per_frame_is_one_pixel_per_frame():
     stack = _stack()
     scale = np.array([1.0, 2.0, 3.0], dtype=np.float32).reshape(3, 1, 1, 1)
     out = Array(stack) * scale
-    op, attrs = _ops(out)[0]
-    assert op == "mul_scalar"
-    assert attrs.get("per_frame")
+    assert out._node.op is Op.multiply
+    assert out._node.inputs[1].shape == (3, 1, 1, 1)
     np.testing.assert_array_equal(out.realize(), stack * scale)
 
 
-def test_per_channel_scalars_on_a_stack():
+def test_a_constant_per_channel_on_a_stack_is_one_pixel():
     stack = _stack()
     offset = np.array([1.0, 2.0, 3.0], dtype=np.float32)
     out = Array(stack) + offset
-    op, attrs = _ops(out)[0]
-    assert op == "add_scalar"
-    assert "per_frame" not in attrs
+    assert out._node.op is Op.add
+    assert out._node.inputs[1].shape == (1, 1, 1, 3)
     np.testing.assert_array_equal(out.realize(), stack + offset)
 
 

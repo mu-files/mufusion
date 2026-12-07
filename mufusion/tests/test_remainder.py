@@ -222,24 +222,27 @@ def test_an_integer_division_by_a_constant_per_channel_matches_numpy(
     _check(function(mu, divisor, mu.Array(first)), function(np, divisor, first))
 
 
-def test_a_remainder_by_a_constant_is_one_scalar_node():
-    """A constant runs remainder_scalar or fmod_scalar, with reverse when
-    it comes first, and a constant per channel is one value per channel."""
+def test_a_remainder_by_a_constant_is_one_node_with_a_one_pixel_input():
+    """A constant is a one-pixel input of remainder or fmod, in the place
+    it has in the call, and a constant per channel is one value per
+    channel."""
     array = mu.Array(np.arange(12, dtype=np.uint8).reshape(2, 2, 3))
     per_channel = np.array([3, 5, 7], dtype=np.uint8)
-    for got, op, value, reverse in (
-        (array % 7, Op.remainder_scalar, [7.0], None),
-        (mu.mod(array, 7), Op.remainder_scalar, [7.0], None),
-        (7 % array, Op.remainder_scalar, [7.0], True),
-        (mu.fmod(array, 7), Op.fmod_scalar, [7.0], None),
-        (mu.fmod(7, array), Op.fmod_scalar, [7.0], True),
-        (array % per_channel, Op.remainder_scalar, [3.0, 5.0, 7.0], None),
-        (divmod(array, 7)[1], Op.remainder_scalar, [7.0], None),
+    for got, op, values, constant_first in (
+        (array % 7, Op.remainder, [[[7]]], False),
+        (mu.mod(array, 7), Op.remainder, [[[7]]], False),
+        (7 % array, Op.remainder, [[[7]]], True),
+        (mu.fmod(array, 7), Op.fmod, [[[7]]], False),
+        (mu.fmod(7, array), Op.fmod, [[[7]]], True),
+        (array % per_channel, Op.remainder, [[[3, 5, 7]]], False),
+        (divmod(array, 7)[1], Op.remainder, [[[7]]], False),
     ):
         assert got._node.op is op
-        assert got._node.inputs == (array,)
-        assert list(got._node.attrs["value"]) == value
-        assert got._node.attrs.get("reverse") == reverse
+        first, second = got._node.inputs
+        constant, other = (first, second) if constant_first else (second, first)
+        assert other is array
+        assert constant._node is None
+        np.testing.assert_array_equal(constant._data, np.array(values, np.uint8))
 
 
 @pytest.mark.parametrize("function", _DIVMODS)

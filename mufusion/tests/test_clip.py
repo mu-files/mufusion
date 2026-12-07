@@ -55,7 +55,7 @@ def test_scalar_minimum_matches_numpy_from_either_side(dtype):
     array = mu.Array(values)
     _check(_minimum(mu, array, 3), _minimum(np, values, 3))
     _check(_minimum(mu, 3, array), _minimum(np, 3, values))
-    assert _minimum(mu, array, 3)._node.op is Op.minimum_scalar
+    assert _minimum(mu, array, 3)._node.op is Op.minimum
 
 
 @pytest.mark.parametrize("dtype", ["float16", "float32"])

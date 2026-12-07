@@ -49,8 +49,10 @@ def test_integer_operator_and_reverse_match_numpy(dtype):
     array = mu.Array(values)
     _check(_by_operator(mu, array, 3), _by_operator(np, values, 3))
     _check(_by_operator(mu, 5, array), _by_operator(np, 5, values))
-    assert (array // 3)._node.op is Op.floor_div_scalar
-    assert (5 // array)._node.attrs["reverse"] == 1
+    assert (array // 3)._node.op is Op.floor_divide
+    assert (array // 3)._node.inputs[0] is array
+    constant, divisor = (5 // array)._node.inputs
+    assert constant.shape == (1, 1) and divisor is array
 
 
 @pytest.mark.parametrize("dtype", ["float16", "float32"])

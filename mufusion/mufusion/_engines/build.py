@@ -46,7 +46,6 @@ _FRAME_ATTRS = {
     "channel_before": "frame_before",
     "channel_after": "frame_after",
 }
-_SCALAR_OPS = frozenset({"add_scalar", "sub_scalar", "mul_scalar", "div_scalar"})
 _TAG_I32 = 0
 _TAG_ENUM = 1
 _TAG_DTYPE = 2
@@ -59,7 +58,7 @@ def _engine_attr_dict(
     """``attrs`` as the engine reads them.
 
     On an array whose channels are on axis 0, a channel attr is the frame
-    attr of the same meaning. A scalar op with one value per frame says so.
+    attr of the same meaning.
     """
     if not inputs or inputs[0].meta.channel_axis != 0:
         return dict(attrs)
@@ -71,8 +70,6 @@ def _engine_attr_dict(
         lowered["constant_values"] = np.concatenate(
             [constants[:4], np.zeros(2, constants.dtype), constants[4:]]
         )
-    if name in _SCALAR_OPS and len(attrs["value"]) > 1:
-        lowered["per_frame"] = True
     return lowered
 
 

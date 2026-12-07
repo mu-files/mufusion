@@ -149,10 +149,19 @@ def test_a_float_ndarray_makes_a_uint8_array_float32():
     _check(mu.Array(arr) * other, arr.astype(np.float32) * other.astype(np.float32))
 
 
-def test_per_channel_constants_use_the_scalar_op_and_others_the_two_input_op():
+def test_a_constant_is_an_input_of_the_array_op():
+    """A constant is a source of the result dtype that the array op reads
+    as its other input: one value per channel is one pixel."""
     arr = mu.Array(np.ones((4, 5, 3), dtype=np.float32))
-    assert (arr * [1.0, 1.5, 2.5])._node.op is Op.mul_scalar
-    assert (arr * np.ones((4, 5, 1)))._node.op is Op.multiply
+    for got, shape in (
+        (arr * [1.0, 1.5, 2.5], (1, 1, 3)),
+        (arr * np.ones((4, 5, 1)), (4, 5, 1)),
+    ):
+        assert got._node.op is Op.multiply
+        first, second = got._node.inputs
+        assert first is arr
+        assert second.shape == shape and second.dtype == np.float32
+        assert second._node is None
 
 
 def test_chw_arrays_broadcast_per_channel():

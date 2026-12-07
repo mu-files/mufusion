@@ -23,7 +23,7 @@ from muraw.raw_render import DemosaicAlgorithm, demosaic
 
 def test_catalog_engine_ops_io():
     """The catalog is data, and the public names are callables."""
-    for op in (Op.sub_scalar, Op.view, Op.pad, Op.orientation, Op.cast_dtype):
+    for op in (Op.subtract, Op.view, Op.pad, Op.orientation, Op.cast_dtype):
         assert OPS_BY_OP[op].meta.op is op
     assert callable(mu.cast_dtype)
     assert callable(mu.convert_dtype)
@@ -311,12 +311,12 @@ def test_engine_orientation_span_sandwich(monkeypatch):
 
         assert len(calls) == 1, f"code {code}"
         want_ops = (
-            ["sub_scalar", "mul_scalar"]
+            ["subtract", "multiply"]
             if code == 1
             else [
-                "sub_scalar",
+                "subtract",
                 _orientation_op(code),
-                "mul_scalar",
+                "multiply",
                 _orientation_op(inv),
             ]
         )
@@ -363,7 +363,7 @@ def test_span_crop_span_one_execute_graph(monkeypatch):
 
     assert len(calls) == 1
     ops = [n["op"] for n in calls[0]["nodes"]]
-    assert ops == ["sub_scalar", "view", "mul_scalar"]
+    assert ops == ["subtract", "view", "multiply"]
     np.testing.assert_allclose(out, [[8.0, 10.0], [14.0, 16.0]])
 
 
@@ -394,7 +394,7 @@ def test_crop_sub_crop_sub_ramp(monkeypatch):
 
     assert len(calls) == 1
     ops = [n["op"] for n in calls[0]["nodes"]]
-    assert ops == ["view", "sub_scalar", "view", "sub_scalar"]
+    assert ops == ["view", "subtract", "view", "subtract"]
 
     expected = inp[2:6, 2:6] - 3.0
     np.testing.assert_allclose(out, expected)
@@ -652,7 +652,7 @@ class _RecordingEngine:
 
     def __init__(self) -> None:
         self.calls: List[int] = []
-        self.supported_ops = frozenset({Op.sub_scalar, Op.mul_scalar})
+        self.supported_ops = frozenset({Op.subtract, Op.multiply})
 
     def execute(
         self,
@@ -900,7 +900,7 @@ def test_compute_times_engine_ops():
     assert [c.name for c in root.children] == ["graph_compute"]
     ops = root.children[0].children
     names = [c.name for c in ops]
-    assert names == ["sub_scalar (engine)", "mul_scalar (engine)"]
+    assert names == ["subtract (engine)", "multiply (engine)"]
     assert all(c.get_elapsed_ms() >= 0.0 for c in ops)
     assert ops[0].end_time == ops[1].start_time
 
@@ -970,7 +970,7 @@ def test_compute_ops_under_graph_compute():
 
     np.testing.assert_allclose(out, [[2.0, 4.0]])
     assert [c.name for c in parent.children] == ["graph_compute"]
-    assert [c.name for c in parent.children[0].children] == ["mul_scalar (engine)"]
+    assert [c.name for c in parent.children[0].children] == ["multiply (engine)"]
 
 
 def test_realize_makes_one_engine_call():
@@ -1101,8 +1101,9 @@ def test_realized_crop_is_extra_bind(monkeypatch):
     assert len(calls) == 2
     graph = calls[1]["graph"]
     ops = [n["op"] for n in graph["nodes"]]
-    assert ops == ["view", "mul_scalar"]
-    assert sum(buf is not None for buf in calls[1]["in_binds"]) == 2
+    assert ops == ["view", "multiply"]
+    # The source, the crop's cache, and the constant 2.0.
+    assert sum(buf is not None for buf in calls[1]["in_binds"]) == 3
     np.testing.assert_array_equal(out, src[1:3, 1:3] * 2.0)
 
 
@@ -1199,7 +1200,7 @@ def test_op_node_is_frozen():
     x = Array(np.ones((2, 2), dtype=np.float32)) - 1.0
     assert x._node is not None
     with pytest.raises(AttributeError):
-        x._node.op = "mul_scalar"
+        x._node.op = Op.multiply
     with pytest.raises(TypeError):
         x._node.attrs["value"] = 0.0
 

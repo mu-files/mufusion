@@ -75,6 +75,7 @@ def _bool_as_uint8(array: "Array") -> "Array":
     out._meta = meta
     out._data = _seal_ndarray(array._data.view(np.uint8))
     out._node = None
+    out._locks = array._locks
     return out
 
 

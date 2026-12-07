@@ -162,8 +162,8 @@ def test_flipud_fuses_as_span_not_orientation(monkeypatch):
     from mufusion._engines.core.engine import wire_graph
 
     assert [n["op"] for n in wire_graph(calls[0])["nodes"]] == [
-        "sub_scalar",
-        "mul_scalar",
+        "subtract",
+        "multiply",
         "view",
     ]
     np.testing.assert_array_equal(out, np.flipud((src - 1.0) * 2.0))

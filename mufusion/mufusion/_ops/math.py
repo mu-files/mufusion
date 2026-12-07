@@ -25,6 +25,7 @@ from .._operands import (
     _binary_function,
     _bitwise_unary,
     _comparison,
+    _constant_array,
     _copy_integral_unary,
     _float_unary,
     _is_bool,
@@ -37,25 +38,22 @@ from ._catalog_doc import with_catalog_definition
 
 
 def _arithmetic_function(
-    scalar_op: CatalogOp,
     array_op: CatalogOp,
     x1: ArithmeticOperand,
     x2: ArithmeticOperand,
     dtype: DTypeLike | None,
 ) -> "Array":
-    """``array_op`` of ``x1`` and ``x2``, through ``Array._scalar_op``
-    with the scalar op ``scalar_op``. ``x1`` is ingested when neither
-    is an Array. A constant first is the scalar op's ``reverse`` when the
-    op has one; the other ops are commutative. Two scalars raise
+    """``array_op`` of ``x1`` and ``x2``, through ``Array._arithmetic``.
+    Where neither is an Array, ``x1`` is a constant as ``x2`` is, through
+    ``_constant_array``. Two scalars raise
     ``NotImplementedError``, after NumPy's own error where it raises one,
     since neither is an array for mu to compute on."""
     name = array_op.meta.name
     _constant_operands(name, x1, x2)
     if isinstance(x1, Array):
-        return x1._scalar_op(scalar_op, array_op, x2, dtype=dtype)
+        return x1._arithmetic(array_op, x2, dtype=dtype)
     if isinstance(x2, Array):
-        reverse = any(item["key"] == "reverse" for item in scalar_op.attr_specs)
-        return x2._scalar_op(scalar_op, array_op, x1, reverse=reverse, dtype=dtype)
+        return x2._arithmetic(array_op, x1, reverse=True, dtype=dtype)
     if np.ndim(x1) == np.ndim(x2) == 0:
         _numpy_result_dtype(name, x1, x2)
         raise NotImplementedError(
@@ -63,7 +61,7 @@ def _arithmetic_function(
             "or make one operand a zero-dimensional mu.Array, such as "
             "mu.Array(np.float32(2.5))"
         )
-    return Array(x1)._scalar_op(scalar_op, array_op, x2, dtype=dtype)
+    return _constant_array(x1, np.asarray(x1))._arithmetic(array_op, x2, dtype=dtype)
 
 
 @with_catalog_definition(catalog.add)
@@ -72,11 +70,10 @@ def add(
 ) -> "Array":
     """NumPy's ``add``: ``x1 + x2``. ``dtype`` is NumPy's.
 
-    A constant operand, such as a Python number, runs the catalog op
-    ``add_scalar``, with the same rules. A Python ``float`` beside an
-    integer array gives float32, where NumPy gives float64.
+    A Python ``float`` beside an integer array gives float32, where NumPy
+    gives float64.
     """
-    return _arithmetic_function(catalog.add_scalar, catalog.add, x1, x2, dtype)
+    return _arithmetic_function(catalog.add, x1, x2, dtype)
 
 
 @with_catalog_definition(catalog.subtract)
@@ -85,11 +82,10 @@ def subtract(
 ) -> "Array":
     """NumPy's ``subtract``: ``x1 - x2``. ``dtype`` is NumPy's.
 
-    A constant operand runs the catalog op ``sub_scalar``, with the same
-    rules, which ``add``'s definition gives. A Python ``float`` beside an
-    integer array gives float32, where NumPy gives float64.
+    A Python ``float`` beside an integer array gives float32, where NumPy
+    gives float64.
     """
-    return _arithmetic_function(catalog.sub_scalar, catalog.subtract, x1, x2, dtype)
+    return _arithmetic_function(catalog.subtract, x1, x2, dtype)
 
 
 @with_catalog_definition(catalog.multiply)
@@ -98,11 +94,10 @@ def multiply(
 ) -> "Array":
     """NumPy's ``multiply``: ``x1 * x2``. ``dtype`` is NumPy's.
 
-    A constant operand runs the catalog op ``mul_scalar``, with the same
-    rules, which ``add``'s definition gives. A Python ``float`` beside an
-    integer array gives float32, where NumPy gives float64.
+    A Python ``float`` beside an integer array gives float32, where NumPy
+    gives float64.
     """
-    return _arithmetic_function(catalog.mul_scalar, catalog.multiply, x1, x2, dtype)
+    return _arithmetic_function(catalog.multiply, x1, x2, dtype)
 
 
 @with_catalog_definition(catalog.logical_and)
@@ -250,11 +245,9 @@ def divide(
 ) -> "Array":
     """NumPy's ``divide``: ``x1 / x2``. ``dtype`` is NumPy's.
 
-    A constant operand runs the catalog op ``div_scalar``, with the same
-    rules, which ``add``'s definition gives. Integer inputs give float32,
-    where NumPy gives float64.
+    Integer inputs give float32, where NumPy gives float64.
     """
-    return _arithmetic_function(catalog.div_scalar, catalog.divide, x1, x2, dtype)
+    return _arithmetic_function(catalog.divide, x1, x2, dtype)
 
 
 @with_catalog_definition(catalog.floor_divide)
@@ -263,13 +256,10 @@ def floor_divide(
 ) -> "Array":
     """NumPy's ``floor_divide``: ``x1 // x2``. ``dtype`` is NumPy's.
 
-    A constant operand runs the catalog op ``floor_div_scalar``, with the
-    same rules. A Python ``float`` beside an integer array gives float32,
-    where NumPy gives float64.
+    A Python ``float`` beside an integer array gives float32, where NumPy
+    gives float64.
     """
-    return _arithmetic_function(
-        catalog.floor_div_scalar, catalog.floor_divide, x1, x2, dtype
-    )
+    return _arithmetic_function(catalog.floor_divide, x1, x2, dtype)
 
 
 @with_catalog_definition(catalog.remainder)
@@ -279,15 +269,12 @@ def remainder(
     """NumPy's ``remainder``: ``x1 % x2``. ``mod`` is this function.
     ``dtype`` is NumPy's, with a constant cast to it as NumPy casts it.
 
-    A constant operand runs the catalog op ``remainder_scalar``, with the
-    same rules. Where NumPy gives float64, as for a Python ``float``
-    beside an integer, the result is float32. A result NumPy gives in
-    another dtype than uint8, uint16, float16 or float32, such as int8 for
-    two bools, raises ``NotImplementedError``.
+    Where NumPy gives float64, as for a Python ``float`` beside an
+    integer, the result is float32. A result NumPy gives in another dtype
+    than uint8, uint16, float16 or float32, such as int8 for two bools,
+    raises ``NotImplementedError``.
     """
-    return _arithmetic_function(
-        catalog.remainder_scalar, catalog.remainder, x1, x2, dtype
-    )
+    return _arithmetic_function(catalog.remainder, x1, x2, dtype)
 
 
 mod = remainder
@@ -300,12 +287,11 @@ def fmod(
     """NumPy's ``fmod``. ``dtype`` is NumPy's, with a constant cast to it
     as NumPy casts it.
 
-    A constant operand runs the catalog op ``fmod_scalar``, with the same
-    rules. Where NumPy gives float64, as for a Python ``float`` beside an
+    Where NumPy gives float64, as for a Python ``float`` beside an
     integer, the result is float32. A result NumPy gives in another dtype
     than uint8, uint16, float16 or float32 raises ``NotImplementedError``.
     """
-    return _arithmetic_function(catalog.fmod_scalar, catalog.fmod, x1, x2, dtype)
+    return _arithmetic_function(catalog.fmod, x1, x2, dtype)
 
 
 def divmod(
@@ -487,14 +473,12 @@ def minimum(
 ) -> "Array":
     """NumPy's ``minimum``. ``dtype`` is NumPy's.
 
-    A constant operand runs the catalog op ``minimum_scalar``, with the
-    same rules. NumPy too leaves which NaN, and which zero, unspecified,
-    and its answer differs between dtypes and CPUs. A Python ``float``
-    beside an integer array gives float32, where NumPy gives float64, and
-    a Python integer that does not fit an unsigned array raises
-    ``OverflowError``.
+    NumPy too leaves which NaN, and which zero, unspecified, and its
+    answer differs between dtypes and CPUs. A Python ``float`` beside an
+    integer array gives float32, where NumPy gives float64, and a Python
+    integer that does not fit an unsigned array raises ``OverflowError``.
     """
-    return _arithmetic_function(catalog.minimum_scalar, catalog.minimum, x1, x2, dtype)
+    return _arithmetic_function(catalog.minimum, x1, x2, dtype)
 
 
 @with_catalog_definition(catalog.maximum)
@@ -503,14 +487,12 @@ def maximum(
 ) -> "Array":
     """NumPy's ``maximum``. ``dtype`` is NumPy's.
 
-    A constant operand runs the catalog op ``maximum_scalar``, with the
-    same rules. NumPy too leaves which NaN, and which zero, unspecified,
-    and its answer differs between dtypes and CPUs. A Python ``float``
-    beside an integer array gives float32, where NumPy gives float64, and
-    a Python integer that does not fit an unsigned array raises
-    ``OverflowError``.
+    NumPy too leaves which NaN, and which zero, unspecified, and its
+    answer differs between dtypes and CPUs. A Python ``float`` beside an
+    integer array gives float32, where NumPy gives float64, and a Python
+    integer that does not fit an unsigned array raises ``OverflowError``.
     """
-    return _arithmetic_function(catalog.maximum_scalar, catalog.maximum, x1, x2, dtype)
+    return _arithmetic_function(catalog.maximum, x1, x2, dtype)
 
 
 _MISSING = object()

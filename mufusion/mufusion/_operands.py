@@ -22,6 +22,7 @@ from ._array import (
 from ._engines import ops as catalog
 from ._engines.build import OpNode, emit, out_dtype
 from ._engines.ops import CatalogOp, Op
+from ._locks import lock_buffer
 from ._meta import SUPPORTED_DTYPES, ArrayMeta, supported_dtype
 
 
@@ -71,31 +72,6 @@ def _same_shape_binary(
     )
 
 
-def _scalar_values(
-    meta: ArrayMeta, const: np.ndarray
-) -> Optional[Tuple[list[float], bool]]:
-    """``const`` as the ``value`` attr of a scalar op on an array of
-    ``meta``, and whether it holds one value per frame: one value, one per
-    channel, or one per frame of a 4-axis stack. ``None`` when ``const``
-    would change the array's shape or varies along any other axes, so it
-    needs the op between two arrays.
-    """
-    shape = meta.shape
-    try:
-        if np.broadcast_shapes(const.shape, shape) != shape:
-            return None
-    except ValueError:
-        return None
-    padded_shape = (1,) * (len(shape) - const.ndim) + const.shape
-    varying = [axis for axis, size in enumerate(padded_shape) if size > 1]
-    values = [float(v) for v in const.reshape(-1)]
-    if not varying or varying == [meta.channel_axis]:
-        return values, False
-    if meta.ndim == 4 and varying == [0]:
-        return values, True
-    return None
-
-
 def _is_integer(dtype: np.dtype) -> bool:
     return dtype.kind == "u"
 
@@ -117,6 +93,43 @@ def _logical_operand(value: Any) -> "Array":
     return Array(np.asarray(value))
 
 
+# The most bytes a constant ndarray holds, at the dtype a node reads it, for
+# the node to read a copy of it. A 4x4 float32 matrix is 64 bytes.
+_COPIED_CONSTANT_BYTES = 64
+
+
+def _constant_array(
+    constant: Any, values: np.ndarray, channel_axis: Optional[int] = -1
+) -> "Array":
+    """The source Array a node reads in place of the caller's ``constant``,
+    which is not an Array. ``values`` is the constant as the node reads it:
+    the caller's ndarray itself, or a new array made from it, such as a
+    cast.
+
+    Where ``values`` holds at most 64 bytes, the node reads a copy and the
+    caller's ndarray stays writable: as in NumPy, writing it after the call
+    does not change the result. A larger ndarray is read-only while the
+    Array lives, as ``mu.Array`` makes the ndarray it is given, whether the
+    node reads it or a new array made from it: writing it after building
+    the node never changes the result, so the write raises.
+    """
+    if not isinstance(constant, np.ndarray):
+        return Array(values, channel_axis=channel_axis)
+    if values.nbytes <= _COPIED_CONSTANT_BYTES:
+        if np.may_share_memory(values, constant):
+            values = values.copy()
+        return Array(values, channel_axis=channel_axis)
+    array = Array(values, channel_axis=channel_axis)
+    # Where values is the caller's ndarray, the Array has locked it. A cast,
+    # a reshape or another view of it has a .base that skips the caller's
+    # ndarray, so it is locked here.
+    if values is not constant:
+        lock = lock_buffer(constant)
+        if lock is not None:
+            array._locks = (*array._locks, lock)
+    return array
+
+
 def _operand_dtype(value: Any) -> np.dtype:
     """The dtype NumPy gives ``value`` alone: an Array's own, int64 for a
     Python int and float64 for a Python float."""
@@ -126,13 +139,11 @@ def _operand_dtype(value: Any) -> np.dtype:
 
 
 def _operand_array(value: Any, dtype: np.dtype) -> "Array":
-    """``value`` as an Array of ``dtype``. A constant is cast to ``dtype``
-    first, and a scalar is a zero-dimensional Array."""
+    """``value``, a constant, as an Array of ``dtype``, through
+    ``_constant_array``. A scalar is a zero-dimensional Array."""
     if type(value) in (int, float):
-        value = np.array(value, dtype=dtype)
-    elif not isinstance(value, Array):
-        value = np.asarray(value).astype(dtype, copy=False)
-    return _logical_operand(value).astype(dtype)
+        return Array(np.array(value, dtype=dtype))
+    return _constant_array(value, np.asarray(value).astype(dtype, copy=False))
 
 
 def _float_unary(spec: CatalogOp, x: ArrayLike) -> "Array":
@@ -174,11 +185,11 @@ def _logical_binary(spec: CatalogOp, x1: Any, x2: Any) -> "Array":
     """``spec`` of ``x1`` and ``x2``. The result is bool.
 
     An Array is read at its own dtype, where a nonzero test gives NumPy's
-    answer. A constant is made bool by NumPy.
+    answer. A constant is made bool by NumPy, through ``_constant_array``.
     """
     _constant_operands(spec.meta.name, x1, x2)
     first, second = (
-        x if isinstance(x, Array) else _logical_operand(np.logical_or(x, False))
+        x if isinstance(x, Array) else _constant_array(x, np.logical_or(x, False))
         for x in (x1, x2)
     )
     first, second = _broadcast_pair(spec.meta.name, first, second)
@@ -316,7 +327,8 @@ def _compare(
     bounds of ``_comparison_bounds`` stand in for it. Where every sample
     gets one answer, such as ``==`` of a number and ``None`` or of uint8
     and 300, the result is a fill of it. A complex constant, and an array
-    of strings or objects, raise ``NotImplementedError``.
+    of strings or objects, raise ``NotImplementedError``. The node reads
+    the constant, or its bounds, through ``_constant_array``.
     """
     _constant_operands(spec.meta.name, other)
     name = spec.meta.name
@@ -351,7 +363,7 @@ def _compare(
             const = np.array(other, dtype=compared)
         elif const.dtype not in SUPPORTED_DTYPES:
             const = const.astype(compared)
-        return emit(spec, *_broadcast_pair(name, array, _logical_operand(const)))
+        return emit(spec, *_broadcast_pair(name, array, _constant_array(other, const)))
     if type(other) is int:
         # Past the dtype's range by one, every comparison answers as it
         # would at any value further out.
@@ -362,7 +374,7 @@ def _compare(
     bounds = _comparison_bounds(spec.meta.op, dtype, values)
     if isinstance(bounds, bool):
         return _filled(array.meta, bounds)
-    return emit(spec, *_broadcast_pair(name, array, _logical_operand(bounds)))
+    return emit(spec, *_broadcast_pair(name, array, _constant_array(other, bounds)))
 
 
 def _comparison(spec: CatalogOp, ufunc: np.ufunc, x1: Any, x2: Any) -> "Array":

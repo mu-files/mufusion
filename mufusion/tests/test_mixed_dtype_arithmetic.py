@@ -537,11 +537,15 @@ def test_a_function_of_two_scalars_is_not_implemented(name):
 
 @pytest.mark.parametrize("name", ("add", "minimum"))
 def test_a_wider_constant_is_one_node_on_the_array_given(name):
+    """The op reads the uint8 array as it is, beside a float32 constant,
+    with no cast of the array before it."""
     array = mu.Array(_values((5, 70, 3), np.uint8, 0))
     got = _apply_scalar(mu, name, array, 2.5, False)
-    assert got._node.op is Op[f"{name}_scalar"]
-    assert got._node.inputs == (array,)
-    assert got._node.attrs["dtype"] == "float32"
+    assert got._node.op is Op[name]
+    first, constant = got._node.inputs
+    assert first is array
+    assert constant.shape == (1, 1, 1) and constant.dtype == np.float32
+    assert got.dtype == np.float32
 
 
 # Operands beside the array for the dtype= tests: Python numbers, a NumPy
