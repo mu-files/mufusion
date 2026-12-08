@@ -66,19 +66,22 @@ def test_execute_graph_sub_mul():
     from mufusion._engines.core import _engine_load
 
     h = w = 2
-    desc = _desc(0, (h, w))
+    descs = [_desc(0, (h, w)), _desc(1, (1, 1)), _desc(2, (h, w))]
+    descs += [_desc(3, (1, 1)), _desc(4, (h, w))]
     graph = _graph(
-        [desc, _desc(1, (h, w)), _desc(2, (h, w))],
-        [0],
-        2,
+        descs,
+        [0, 1, 3],
+        4,
         [
-            (0, ops.sub_scalar, [0], [1], [("value", _TAG_SIDE, [1.0])]),
-            (1, ops.mul_scalar, [1], [2], [("value", _TAG_SIDE, [2.0])]),
+            (0, ops.subtract, [0, 1], [2], []),
+            (1, ops.multiply, [2, 3], [4], []),
         ],
     )
     inp = np.array([[1.0, 2.0], [3.0, 4.0]], dtype=np.float32)
+    one = np.ones((1, 1), dtype=np.float32)
+    two = np.full((1, 1), 2.0, dtype=np.float32)
     out = np.full((h, w), -1.0, dtype=np.float32)
-    _engine_load.execute_graph(graph, [inp, None, None], out)
+    _engine_load.execute_graph(graph, [inp, one, None, two, None], out)
     np.testing.assert_allclose(out, [[0.0, 2.0], [4.0, 6.0]])
 
 

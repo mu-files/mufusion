@@ -15,15 +15,6 @@ class Op(IntEnum):
     with id ``n`` and ``.name`` is its catalog name.
     """
 
-    add_scalar = 0
-    sub_scalar = 1
-    mul_scalar = 2
-    div_scalar = 3
-    floor_div_scalar = 4
-    remainder_scalar = 89
-    fmod_scalar = 90
-    minimum_scalar = 5
-    maximum_scalar = 6
     add = 7
     subtract = 8
     multiply = 9
@@ -159,380 +150,6 @@ class CatalogOp:
             and rule in ("same", "promoted")
         )
 
-
-add_scalar = CatalogOp(
-    meta=OpMeta(op=Op.add_scalar, requires_2d=False, is_cfa=False, is_3chan=False),
-    in_channels=(None,),
-    n_inputs=1,
-    variable_input=False,
-    attr_specs=tuple(
-        json.loads(r"""[
-  {
-    "count": 0,
-    "key": "value",
-    "type": "f32_array"
-  },
-  {
-    "count": 1,
-    "key": "per_frame",
-    "optional": true,
-    "type": "bool"
-  },
-  {
-    "count": 1,
-    "key": "dtype",
-    "optional": true,
-    "type": "string"
-  }
-]""")
-    ),
-    dtype="attr:dtype|same",
-    channels="same",
-    geometry=None,
-    doc="""\
-x + value for each sample.
-
-The rules of every op with a constant, add_scalar to maximum_scalar:
-value holds one number for every sample, or one per channel. With
-per_frame: true it holds one number per frame instead, used for every
-channel of that frame. An op computed in float16 rounds each value to
-float16 first, as NumPy casts a constant to the array's dtype, so that
-x / 0.1 divides by 0.0999755859375. Integer results are rounded to the
-nearest integer and saturate to the dtype's range, where NumPy wraps
-them; every engine saturates. The exception is that div_scalar
-writes float32 for an integer input. reverse: true, on the ops that
-take it, puts value first: value - x, value / x, value // x.
-
-Every op with a constant, add_scalar to maximum_scalar, takes an
-optional dtype, as NumPy's ufuncs do: the result dtype, where the
-caller names one or the constant's own dtype makes NumPy's result
-wider than the input, as uint8 with 2.5 or with a uint16 constant.
-Each sample is cast to dtype, keeping its value, and the op is
-computed there as on an input of that dtype. dtype holds every value
-of the input, and for div_scalar it is a float. Without it, the
-result dtype is the input's, or for div_scalar float32 for an integer
-or bool input. A bool sample is 0 or 1, and a bool input other than
-to div_scalar takes a numeric dtype.""",
-)
-
-sub_scalar = CatalogOp(
-    meta=OpMeta(op=Op.sub_scalar, requires_2d=False, is_cfa=False, is_3chan=False),
-    in_channels=(None,),
-    n_inputs=1,
-    variable_input=False,
-    attr_specs=tuple(
-        json.loads(r"""[
-  {
-    "count": 0,
-    "key": "value",
-    "type": "f32_array"
-  },
-  {
-    "count": 1,
-    "key": "per_frame",
-    "optional": true,
-    "type": "bool"
-  },
-  {
-    "count": 1,
-    "key": "reverse",
-    "optional": true,
-    "type": "bool"
-  },
-  {
-    "count": 1,
-    "key": "dtype",
-    "optional": true,
-    "type": "string"
-  }
-]""")
-    ),
-    dtype="attr:dtype|same",
-    channels="same",
-    geometry=None,
-    doc="""\
-x - value for each sample, or value - x with reverse: true. value,
-per_frame, dtype and how the result is rounded are as add_scalar
-defines them.""",
-)
-
-mul_scalar = CatalogOp(
-    meta=OpMeta(op=Op.mul_scalar, requires_2d=False, is_cfa=False, is_3chan=False),
-    in_channels=(None,),
-    n_inputs=1,
-    variable_input=False,
-    attr_specs=tuple(
-        json.loads(r"""[
-  {
-    "count": 0,
-    "key": "value",
-    "type": "f32_array"
-  },
-  {
-    "count": 1,
-    "key": "per_frame",
-    "optional": true,
-    "type": "bool"
-  },
-  {
-    "count": 1,
-    "key": "dtype",
-    "optional": true,
-    "type": "string"
-  }
-]""")
-    ),
-    dtype="attr:dtype|same",
-    channels="same",
-    geometry=None,
-    doc="""\
-x * value for each sample. value, per_frame, dtype and how the result
-is rounded are as add_scalar defines them.""",
-)
-
-div_scalar = CatalogOp(
-    meta=OpMeta(op=Op.div_scalar, requires_2d=False, is_cfa=False, is_3chan=False),
-    in_channels=(None,),
-    n_inputs=1,
-    variable_input=False,
-    attr_specs=tuple(
-        json.loads(r"""[
-  {
-    "count": 0,
-    "key": "value",
-    "type": "f32_array"
-  },
-  {
-    "count": 1,
-    "key": "per_frame",
-    "optional": true,
-    "type": "bool"
-  },
-  {
-    "count": 1,
-    "key": "reverse",
-    "optional": true,
-    "type": "bool"
-  },
-  {
-    "count": 1,
-    "key": "dtype",
-    "optional": true,
-    "type": "string"
-  }
-]""")
-    ),
-    dtype="attr:dtype|float_of_input",
-    channels="same",
-    geometry=None,
-    doc="""\
-x / value for each sample, or value / x with reverse: true. The
-result is float32 for an integer or bool input, or the float dtype
-names. value and per_frame are as add_scalar defines them.""",
-)
-
-floor_div_scalar = CatalogOp(
-    meta=OpMeta(
-        op=Op.floor_div_scalar, requires_2d=False, is_cfa=False, is_3chan=False
-    ),
-    in_channels=(None,),
-    n_inputs=1,
-    variable_input=False,
-    attr_specs=tuple(
-        json.loads(r"""[
-  {
-    "count": 0,
-    "key": "value",
-    "type": "f32_array"
-  },
-  {
-    "count": 1,
-    "key": "per_frame",
-    "optional": true,
-    "type": "bool"
-  },
-  {
-    "count": 1,
-    "key": "reverse",
-    "optional": true,
-    "type": "bool"
-  },
-  {
-    "count": 1,
-    "key": "dtype",
-    "optional": true,
-    "type": "string"
-  }
-]""")
-    ),
-    dtype="attr:dtype|same",
-    channels="same",
-    geometry=None,
-    doc="""\
-x // value, the quotient toward negative infinity. The result has the
-input's dtype, or dtype. An integer division by zero writes 0. A float
-division by zero writes a signed infinity, 0/0 and an infinite
-dividend over a finite divisor are NaN, and -0 keeps its sign.
-reverse puts value first.""",
-)
-
-remainder_scalar = CatalogOp(
-    meta=OpMeta(
-        op=Op.remainder_scalar, requires_2d=False, is_cfa=False, is_3chan=False
-    ),
-    in_channels=(None,),
-    n_inputs=1,
-    variable_input=False,
-    attr_specs=tuple(
-        json.loads(r"""[
-  {
-    "count": 0,
-    "key": "value",
-    "type": "f32_array"
-  },
-  {
-    "count": 1,
-    "key": "per_frame",
-    "optional": true,
-    "type": "bool"
-  },
-  {
-    "count": 1,
-    "key": "reverse",
-    "optional": true,
-    "type": "bool"
-  },
-  {
-    "count": 1,
-    "key": "dtype",
-    "optional": true,
-    "type": "string"
-  }
-]""")
-    ),
-    dtype="attr:dtype|same",
-    channels="same",
-    geometry=None,
-    doc="""\
-x % value for each sample, or value % x with reverse: true, as
-remainder defines it for a pair of samples. The result has the input's
-dtype, or dtype. value and per_frame are as add_scalar defines them.""",
-)
-
-fmod_scalar = CatalogOp(
-    meta=OpMeta(op=Op.fmod_scalar, requires_2d=False, is_cfa=False, is_3chan=False),
-    in_channels=(None,),
-    n_inputs=1,
-    variable_input=False,
-    attr_specs=tuple(
-        json.loads(r"""[
-  {
-    "count": 0,
-    "key": "value",
-    "type": "f32_array"
-  },
-  {
-    "count": 1,
-    "key": "per_frame",
-    "optional": true,
-    "type": "bool"
-  },
-  {
-    "count": 1,
-    "key": "reverse",
-    "optional": true,
-    "type": "bool"
-  },
-  {
-    "count": 1,
-    "key": "dtype",
-    "optional": true,
-    "type": "string"
-  }
-]""")
-    ),
-    dtype="attr:dtype|same",
-    channels="same",
-    geometry=None,
-    doc="""\
-fmod(x, value) for each sample, or fmod(value, x) with reverse: true,
-as fmod defines it for a pair of samples. The result has the input's
-dtype, or dtype. value and per_frame are as add_scalar defines them.""",
-)
-
-minimum_scalar = CatalogOp(
-    meta=OpMeta(op=Op.minimum_scalar, requires_2d=False, is_cfa=False, is_3chan=False),
-    in_channels=(None,),
-    n_inputs=1,
-    variable_input=False,
-    attr_specs=tuple(
-        json.loads(r"""[
-  {
-    "count": 0,
-    "key": "value",
-    "type": "f32_array"
-  },
-  {
-    "count": 1,
-    "key": "per_frame",
-    "optional": true,
-    "type": "bool"
-  },
-  {
-    "count": 1,
-    "key": "dtype",
-    "optional": true,
-    "type": "string"
-  }
-]""")
-    ),
-    dtype="attr:dtype|same",
-    channels="same",
-    geometry=None,
-    doc="""\
-The smaller of each sample and value. The result has the input's
-dtype, or dtype. A NaN on either side gives NaN. Which NaN, and which
-zero where both are zero, is not specified. A sample gets the same
-result wherever it falls in the array, except that a NaN result may
-be a different NaN in each place.""",
-)
-
-maximum_scalar = CatalogOp(
-    meta=OpMeta(op=Op.maximum_scalar, requires_2d=False, is_cfa=False, is_3chan=False),
-    in_channels=(None,),
-    n_inputs=1,
-    variable_input=False,
-    attr_specs=tuple(
-        json.loads(r"""[
-  {
-    "count": 0,
-    "key": "value",
-    "type": "f32_array"
-  },
-  {
-    "count": 1,
-    "key": "per_frame",
-    "optional": true,
-    "type": "bool"
-  },
-  {
-    "count": 1,
-    "key": "dtype",
-    "optional": true,
-    "type": "string"
-  }
-]""")
-    ),
-    dtype="attr:dtype|same",
-    channels="same",
-    geometry=None,
-    doc="""\
-The larger of each sample and value. The result has the input's
-dtype, or dtype. A NaN on either side gives NaN. Which NaN, and which
-zero where both are zero, is not specified. A sample gets the same
-result wherever it falls in the array, except that a NaN result may
-be a different NaN in each place.""",
-)
 
 add = CatalogOp(
     meta=OpMeta(op=Op.add, requires_2d=False, is_cfa=False, is_3chan=False),
@@ -3388,15 +3005,6 @@ constant.""",
 )
 
 OPS_BY_OP = {
-    Op.add_scalar: add_scalar,
-    Op.sub_scalar: sub_scalar,
-    Op.mul_scalar: mul_scalar,
-    Op.div_scalar: div_scalar,
-    Op.floor_div_scalar: floor_div_scalar,
-    Op.remainder_scalar: remainder_scalar,
-    Op.fmod_scalar: fmod_scalar,
-    Op.minimum_scalar: minimum_scalar,
-    Op.maximum_scalar: maximum_scalar,
     Op.add: add,
     Op.subtract: subtract,
     Op.multiply: multiply,
@@ -3484,7 +3092,6 @@ __all__ = [
     "Op",
     "abs",
     "add",
-    "add_scalar",
     "apply_gain_map",
     "arccos",
     "arcsin",
@@ -3505,7 +3112,6 @@ __all__ = [
     "convert_colormodel",
     "convert_dtype",
     "cos",
-    "div_scalar",
     "divide",
     "equal",
     "exp",
@@ -3513,10 +3119,8 @@ __all__ = [
     "expm1",
     "fill",
     "floor",
-    "floor_div_scalar",
     "floor_divide",
     "fmod",
-    "fmod_scalar",
     "greater",
     "greater_equal",
     "hypot",
@@ -3535,11 +3139,8 @@ __all__ = [
     "map_polynomial",
     "matmul",
     "maximum",
-    "maximum_scalar",
     "minimum",
-    "minimum_scalar",
     "mono_lut",
-    "mul_scalar",
     "multiply",
     "negative",
     "not_equal",
@@ -3549,7 +3150,6 @@ __all__ = [
     "radial_polynomial",
     "ramp",
     "remainder",
-    "remainder_scalar",
     "reshape",
     "resize",
     "rgb_apply_gain_table_map",
@@ -3562,7 +3162,6 @@ __all__ = [
     "round",
     "sin",
     "sqrt",
-    "sub_scalar",
     "subtract",
     "take",
     "tan",
