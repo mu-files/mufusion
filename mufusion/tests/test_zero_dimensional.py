@@ -336,8 +336,9 @@ def test_one_sample_becomes_zero_dimensional(how, form):
 
 
 def _operands_of_zero_dimensional(lib, a, b):
-    """Ops of zero-dimensional operands, each of which is one too."""
-    return (a + 1, a * b, lib.sin(a), lib.maximum(a, b), (a > b), a.astype(np.uint8))
+    """Ops of zero-dimensional operands, each of which is one too. ``sin``
+    is last."""
+    return (a + 1, a * b, lib.maximum(a, b), (a > b), a.astype(np.uint8), lib.sin(a))
 
 
 @pytest.mark.parametrize("form", ("source", "computed"))
@@ -349,7 +350,12 @@ def test_an_op_of_zero_dimensional_operands_is_zero_dimensional(form):
     wants = _operands_of_zero_dimensional(np, a, b)
     for got, want in zip(gots, wants):
         assert got.shape == () and got.dtype == np.asarray(want).dtype
+    for got, want in zip(gots[:-1], wants[:-1]):
         assert got.realize() == want
+    # sin is compared as test_trig.py compares it. NumPy's float32 sin of
+    # 2.5 is a unit in the last place from the correctly rounded value,
+    # which the core engine gives on x86.
+    np.testing.assert_allclose(gots[-1].realize(), wants[-1], rtol=1e-6, atol=1e-7)
 
 
 def test_a_zero_dimensional_operand_promotes_as_an_array_of_its_dtype():

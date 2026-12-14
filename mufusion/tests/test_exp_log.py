@@ -69,7 +69,11 @@ def test_exp_log_specials_match_numpy(name):
     got = _unary(mu, name, mu.Array(src))
     want = _unary(np, name, src)
     _assert_close(got, want)
-    np.testing.assert_equal(np.signbit(got.realize()), np.signbit(want))
+    # The sign of a NaN result is not specified, and NumPy's own differs
+    # between CPUs: on an x86 CI runner its log10 of a negative value is a
+    # NaN with the sign set.
+    known = ~np.isnan(want)
+    np.testing.assert_equal(np.signbit(got.realize()[known]), np.signbit(want[known]))
 
 
 @pytest.mark.parametrize("name", _UNARY_NAMES)

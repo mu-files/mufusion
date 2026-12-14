@@ -12,6 +12,7 @@ array.
 
 from __future__ import annotations
 
+import os
 import time
 
 import numpy as np
@@ -125,6 +126,10 @@ def test_a_larger_occluder_skips_more_work_than_numpy():
 _TURN_RATIO_CEILINGS = {-1: 0.5, 0: 3.0}
 
 
+@pytest.mark.skipif(
+    os.environ.get("CI") == "true",
+    reason="a shared CI runner's timings vary too much for a 2x bound",
+)
 @pytest.mark.parametrize("channel_axis", [-1, 0], ids=["packed", "channels_first"])
 def test_a_reversed_composite_stays_near_numpy_flip(channel_axis):
     """A 768x1024 float32 image turned 180 degrees two ways: placed on a
