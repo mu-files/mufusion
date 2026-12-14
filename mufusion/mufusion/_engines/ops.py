@@ -2364,10 +2364,26 @@ cfa_normalize_raw = CatalogOp(
     "key": "linearization_table",
     "optional": true,
     "type": "i32_array"
+  },
+  {
+    "count": 1,
+    "key": "dtype",
+    "optional": true,
+    "type": "string"
+  },
+  {
+    "count": 1,
+    "key": "precision",
+    "optional": true,
+    "type": "string",
+    "values": {
+      "default": 0,
+      "high": 1
+    }
   }
 ]""")
     ),
-    dtype="dtype:float32",
+    dtype="attr:dtype|dtype:float32",
     channels="n:1",
     geometry=None,
     doc="""\
@@ -2380,7 +2396,25 @@ cfa_normalize_raw is for a CFA image and for monochrome LinearRaw,
 since the result does not depend on the CFA pattern. The black
 pattern and the deltas start at the first sample of the input's
 canvas, so a crop that keeps its parent's canvas keeps its parent's
-black.""",
+black.
+
+With linearization_table, a sample is first replaced by the table's
+entry at its code, or its last entry past its end. The result is then
+(x - black) / (white - black), clamped to [0, 1], and 0 where white is
+not above black.
+
+dtype is the result's, uint16, float16 or float32, and float32 when it
+is not set. A uint16 result is that value times 65535, rounded to
+nearest, a half to even, and a NaN gives 0; a float16 result is it
+rounded to float16.
+
+precision is default when it is not set. With default, an engine may
+compute a uint16 or float16 result of a uint16 input at the result's
+depth, which is faster and less precise: it may differ from the
+float32 result stored in that dtype, by as much as each engine
+documents. An engine without such a path computes in float32. high,
+a float32 result, or a float32 input, is computed in float32 and
+stored in the result's dtype.""",
 )
 
 rgb_normalize_raw = CatalogOp(
@@ -2427,10 +2461,26 @@ rgb_normalize_raw = CatalogOp(
     "key": "linearization_table",
     "optional": true,
     "type": "i32_array"
+  },
+  {
+    "count": 1,
+    "key": "dtype",
+    "optional": true,
+    "type": "string"
+  },
+  {
+    "count": 1,
+    "key": "precision",
+    "optional": true,
+    "type": "string",
+    "values": {
+      "default": 0,
+      "high": 1
+    }
   }
 ]""")
     ),
-    dtype="dtype:float32",
+    dtype="attr:dtype|dtype:float32",
     channels="n:3",
     geometry=None,
     doc="""\
