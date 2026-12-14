@@ -270,10 +270,10 @@ def test_pad_one_constant_per_channel_is_rejected_where_numpy_rejects_it(
             lib.pad(x, pad_width, constant_values=(1.0, 2.0, 3.0))
 
 
-def test_pad_then_interior_view():
+def test_pad_then_interior_window():
     src = np.arange(12, dtype=np.float32).reshape(3, 4)
     t = mu.pad(Array(src, origin=(5, 7)), ((1, 1), (2, 2)))
-    interior = t.view(left=2, top=1, width=4, height=3, mode="crop_oob_invalid")
+    interior = t.window(left=2, top=1, width=4, height=3, mode="crop_oob_invalid")
     assert interior.meta.origin == (1, 2)
     np.testing.assert_array_equal(interior.realize(), src)
 

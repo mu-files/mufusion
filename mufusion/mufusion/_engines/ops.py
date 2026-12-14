@@ -70,7 +70,7 @@ class Op(IntEnum):
     fill = 51
     ramp = 52
     radial_polynomial = 53
-    view = 54
+    window = 54
     pad = 55
     tile = 56
     take = 57
@@ -1401,8 +1401,8 @@ y0 + row * spacing_y (0 and 1 when not set), and r is its distance
 from (center_x, center_y) divided by radius.""",
 )
 
-view = CatalogOp(
-    meta=OpMeta(op=Op.view, requires_2d=False, is_cfa=False, is_3chan=False),
+window = CatalogOp(
+    meta=OpMeta(op=Op.window, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(None,),
     n_inputs=1,
     variable_input=False,
@@ -1467,7 +1467,7 @@ view = CatalogOp(
     ),
     dtype="same",
     channels="same",
-    geometry="view",
+    geometry="window",
     doc="""\
 A window of the input, height by width: dest row y, column x, channel
 c and frame f read source row top + y * row_step, column
@@ -2998,7 +2998,7 @@ first sample of the array's canvas as the DNG spec defines it (0 red,
 1 green on a red row, 2 green on a blue row, 3 blue; the DNG SDK reads
 it the other way round), so a crop that keeps its parent's canvas
 keeps its parent's phase. The image edge is the array's readable rect:
-an oob_valid view's parent, else the array itself. A neighbour past it
+an oob_valid window's parent, else the array itself. A neighbour past it
 is replaced as the DNG SDK does, by the sample of the same colour in the two
 outer rows or columns. A sample with no good neighbour keeps the
 constant.""",
@@ -3060,7 +3060,7 @@ OPS_BY_OP = {
     Op.fill: fill,
     Op.ramp: ramp,
     Op.radial_polynomial: radial_polynomial,
-    Op.view: view,
+    Op.window: window,
     Op.pad: pad,
     Op.tile: tile,
     Op.take: take,
@@ -3168,6 +3168,6 @@ __all__ = [
     "tile",
     "transpose",
     "trunc",
-    "view",
     "warp_rectilinear",
+    "window",
 ]

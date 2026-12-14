@@ -201,7 +201,7 @@ _OPS_WITH_OWN_PLACEMENT = {
     "less_equal",
     "greater",
     "greater_equal",
-    "view",
+    "window",
     "pad",
     "tile",
     "take",
@@ -220,13 +220,13 @@ def test_only_the_listed_ops_set_their_own_placement():
 
 
 def _offset_inputs(channels):
-    """An odd-offset slice and an odd-offset view of a larger image, with
+    """An odd-offset slice and an odd-offset window of a larger image, with
     ``channels`` channels."""
     shape = (40, 60) if channels == 1 else (40, 60, channels)
     x = Array(np.zeros(shape, np.float32))
     return {
         "slice": x[5:31, 7:51],
-        "view": x.view(np.s_[5:31, 7:51], mode="crop_oob_valid"),
+        "window": x.window(np.s_[5:31, 7:51], mode="crop_oob_valid"),
     }
 
 

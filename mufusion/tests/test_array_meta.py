@@ -129,7 +129,7 @@ def test_with_size_rejects_a_1d_array_with_more_than_one_row_or_channel(changes)
     ],
     ids=["column_step", "channel_pick", "channel_slice", "column_flip", "flip_1d"],
 )
-def test_view_node_buffer_matches_the_ingest_meta(arr):
+def test_window_node_buffer_matches_the_ingest_meta(arr):
     array = Array(arr)
     assert array._node is not None
     assert array.meta.shape == arr.shape

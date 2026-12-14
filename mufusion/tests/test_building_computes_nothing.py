@@ -160,7 +160,8 @@ _METHOD_CALLS = {
     "swapaxes": ((0, 1), {}),
     "take": (([1, 2], 1), {}),
     "transpose": (((1, 0, 2),), {}),
-    "view": ((), {"left": 1, "top": 2, "width": 4, "height": 3}),
+    "view": ((np.float32,), {}),
+    "window": ((), {"left": 1, "top": 2, "width": 4, "height": 3}),
 }
 
 # Methods that compute by design.

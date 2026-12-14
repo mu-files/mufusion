@@ -4,7 +4,7 @@
 
 ``is_bindable`` says whether the engine can bind an ndarray's memory as it
 is. ``bound_source`` reads an array the engine cannot bind as an op over a
-buffer it can: a view of a packed parent, an orientation of a row/column
+buffer it can: a window of a packed parent, an orientation of a row/column
 swap, or a transpose of a permutation of the axes. ``bound_output`` finds
 the buffer under a flipped or permuted ``realize(out=)`` array, so the
 engine writes it.
@@ -88,13 +88,13 @@ def bound_source(arr: np.ndarray, channel_axis: Optional[int]) -> Optional[Array
 
     ``arr`` is 2 or 3 axes, with its channels on ``channel_axis`` as in
     ``ArrayMeta``, and ``is_bindable`` is false for it. An array whose
-    channels are last is tried as a view of a packed parent, then as a
+    channels are last is tried as a window of a packed parent, then as a
     row/column swap; a 3-axis array is then tried as a permutation of its
     axes.
     """
     source = None
     if channel_axis in (None, 2):
-        source = _view_over_packed(arr)
+        source = _window_over_packed(arr)
         if source is None:
             source = _transposed_source(arr)
     if source is None and arr.ndim == 3:
@@ -154,14 +154,14 @@ class _Memory:
         self.__array_interface__ = interface
 
 
-def _view_over_packed(arr: np.ndarray) -> Optional[Array]:
-    """An Array that reads ``arr`` as a view of a packed parent, or ``None`` to copy.
+def _window_over_packed(arr: np.ndarray) -> Optional[Array]:
+    """An Array that reads ``arr`` as a window of a packed parent, or ``None`` to copy.
 
     ``arr`` is ``(H, W)`` or ``(H, W, C)``. The parent is built over the same
     memory from ``arr``'s strides, so it works whatever layout ``arr`` was
     sliced from. Each parent pixel is ``pixel_size`` consecutive elements
     and holds every channel ``arr`` reads at one position. Parent rows are
-    one ``arr`` row stride apart. The view reads every parent row and every
+    one ``arr`` row stride apart. The window reads every parent row and every
     ``col_step``-th parent pixel, reverses each axis whose stride is
     negative, and picks ``arr``'s channels out of each parent pixel.
 
@@ -189,7 +189,7 @@ def _view_over_packed(arr: np.ndarray) -> Optional[Array]:
     ):
         return None
 
-    # The pixel size must divide the column step so the view reads whole
+    # The pixel size must divide the column step so the window reads whole
     # parent pixels. The row pitch only has to be a whole number of elements.
     channel_span = (channels - 1) * channel_elements + 1
     if col_elements == 0:
@@ -261,7 +261,7 @@ def _view_over_packed(arr: np.ndarray) -> Optional[Array]:
             key = (rows, cols)
         else:
             key = (rows, cols, src_channels)
-    return Array(parent).view(key, mode="crop_reset_canvas")
+    return Array(parent).window(key, mode="crop_reset_canvas")
 
 
 # Orientation code that transposes a source whose (rows, columns) were
@@ -280,7 +280,7 @@ def _transposed_source(arr: np.ndarray) -> Optional[Array]:
 
     ``img.T``, ``img.transpose(1, 0, 2)``, ``np.rot90(img)`` and Fortran-order
     arrays swap the row and column strides. ``arr.swapaxes(0, 1)`` with its
-    row and column flips undone is read as a direct source or a view, and
+    row and column flips undone is read as a direct source or a window, and
     one orientation op transposes it back and applies those flips, so
     ``Array(np.rot90(m))`` builds the same graph as ``mu.rot90(Array(m))``.
     An array with one row or one column is never transposed.
@@ -296,7 +296,7 @@ def _transposed_source(arr: np.ndarray) -> Optional[Array]:
     if is_bindable(unflipped):
         inner: Optional[Array] = Array(unflipped)
     else:
-        inner = _view_over_packed(unflipped)
+        inner = _window_over_packed(unflipped)
     if inner is None:
         return None
 

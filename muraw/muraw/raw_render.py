@@ -3873,7 +3873,7 @@ def apply_post_rendering_operations(
             f"Applying XMP crop: top={top}, left={left}, bottom={bottom}, right={right} "
             f"(from {w}x{h})"
         )
-        rgb_output = rgb_output.view(
+        rgb_output = rgb_output.window(
             left=left,
             top=top,
             width=right - left,
@@ -4053,7 +4053,7 @@ def _linearize(
         # The ActiveArea is the image from here on: its corner is (0, 0),
         # ops that read pixel positions measure them in it, and pixels
         # outside it are garbage, so halo requests past it are padded.
-        x = x.view(
+        x = x.window(
             left=int(aa_left),
             top=int(aa_top),
             width=int(aa_right) - int(aa_left),
@@ -4215,7 +4215,7 @@ def _render_to_camera_space(
         crop_top = int(crop_origin[1])
         crop_width = int(crop_size[0])
         crop_height = int(crop_size[1])
-        rgb_camera = rgb_camera.view(
+        rgb_camera = rgb_camera.window(
             left=crop_left,
             top=crop_top,
             width=crop_width,

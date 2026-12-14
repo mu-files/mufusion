@@ -22,7 +22,7 @@ from .._array import (
 )
 from .._engines import ops as catalog
 from .._engines.build import emit
-from .._meta import ArrayMeta, _as_shape, _seal_ndarray
+from .._meta import ArrayMeta, _as_shape
 from .axes import reshape, squeeze
 
 
@@ -66,17 +66,6 @@ def _per_channel_fill(
     if channels < 3 or values.shape != (channels,):
         return None
     return [float(value) for value in values]
-
-
-def _bool_as_uint8(array: "Array") -> "Array":
-    """The same bytes as a realized bool ``array``, read as uint8."""
-    meta = array.meta.copy(dtype=np.dtype(np.uint8))
-    out = object.__new__(Array)
-    out._meta = meta
-    out._data = _seal_ndarray(array._data.view(np.uint8))
-    out._node = None
-    out._locks = array._locks
-    return out
 
 
 def _repeated_axes(arr: np.ndarray) -> Optional[Tuple[np.ndarray, Tuple[int, ...]]]:
@@ -492,8 +481,8 @@ def resize(
 
     A read past the edge of the image takes the pad ``mode``, as
     ``np.pad`` computes it: ``"reflect"``, ``"symmetric"``, ``"edge"`` or
-    ``"constant"``. A crop that keeps its parent's canvas, such as an
-    ``mu.view``, reads the parent's pixels past its edge and pads past
+    ``"constant"``. A crop that keeps its parent's canvas, such as a
+    ``mu.Array.window``, reads the parent's pixels past its edge and pads past
     the canvas. ``constant_values`` is one value or one per channel.
 
     Each channel and each frame is resampled the same way. The result has

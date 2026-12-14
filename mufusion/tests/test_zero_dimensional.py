@@ -142,7 +142,7 @@ _MU_ONLY = {
     "Array.composite": "an mu op that places arrays on a base",
     "Array.convert_type": "an mu pixel-range conversion",
     "Array.crop": "an mu window of rows and columns",
-    "Array.view": "an mu window of rows and columns",
+    "Array.window": "an mu window of rows and columns",
 }
 
 # Calls that raise NotImplementedError for a zero-dimensional array where
@@ -304,7 +304,7 @@ def _divided_by_one_sample(lib, x, key):
 @pytest.mark.parametrize("layout", _LAYOUTS)
 def test_an_array_divided_by_one_of_its_samples_is_one_graph(layout, form):
     """``x / x[i, j, k]`` is one realize, in which the divide reads the
-    view of one sample, with no reshape node between them."""
+    window of one sample, with no reshape node between them."""
     shape, channel_axis = _LAYOUTS[layout]
     values = _image(shape)
     key = tuple(size - 1 for size in shape)
@@ -313,7 +313,7 @@ def test_an_array_divided_by_one_of_its_samples_is_one_graph(layout, form):
     assert got.shape == want.shape and got.dtype == want.dtype
     np.testing.assert_array_equal(got.realize(), want)
     divisor = got._node.inputs[1]
-    assert divisor._node.op is Op.view
+    assert divisor._node.op is Op.window
 
 
 def _one_sample(lib, x, how):

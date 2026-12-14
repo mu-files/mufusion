@@ -193,12 +193,12 @@ def test_on_a_slice_the_phase_follows_the_parent(key, bayer_phase):
 
 @pytest.mark.parametrize("bayer_phase", [0, 1, 2, 3])
 @pytest.mark.parametrize("key", _KEYS)
-def test_on_a_view_is_the_view_of_the_whole_image(key, bayer_phase):
-    """A ``view`` reads its parent's samples past its edge, so the result
+def test_on_a_window_is_the_window_of_the_whole_image(key, bayer_phase):
+    """A ``window`` reads its parent's samples past its edge, so the result
     is that window of the op on the parent."""
     x = _planted((40, 53), 0)
     got = mu.cfa_fix_bad_pixels_constant(
-        Array(x).view(key), constant=0, bayer_phase=bayer_phase
+        Array(x).window(key), constant=0, bayer_phase=bayer_phase
     )
     np.testing.assert_array_equal(got.realize(), _reference(x, 0, bayer_phase)[key])
 

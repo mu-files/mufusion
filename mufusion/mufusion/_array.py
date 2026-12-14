@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import operator
+from inspect import isclass
 from math import prod
 from typing import Any, Iterator, NoReturn, Optional, Sequence, Tuple
 
@@ -144,6 +145,10 @@ def _locks_with(locks: Tuple[Any, ...], arr: np.ndarray) -> Tuple[Any, ...]:
     return locks if lock is None else (*locks, lock)
 
 
+# The default of an argument whose absence NumPy tells apart from None.
+_MISSING = object()
+
+
 def _with_meta(array: "Array", meta: ArrayMeta) -> "Array":
     """The same buffer or node as ``array``, presented with ``meta``.
 
@@ -154,18 +159,29 @@ def _with_meta(array: "Array", meta: ArrayMeta) -> "Array":
     return out
 
 
+def _host_array(
+    meta: ArrayMeta, data: np.ndarray, locks: Tuple[Any, ...] = ()
+) -> "Array":
+    """An Array of ``data``, a buffer on the host that ``meta`` describes,
+    with no node. ``data`` and every ndarray along its ``.base`` become
+    read-only, as every buffer an Array reads is. ``locks`` are the locks
+    of the caller's ndarrays that ``data`` reads, as ``Array._locks`` holds
+    them."""
+    out = object.__new__(Array)
+    out._meta = meta
+    out._data = _seal_ndarray(data)
+    out._node = None
+    out._locks = locks
+    return out
+
+
 def _empty_array(meta: ArrayMeta) -> "Array":
     """A source Array described by ``meta``, which has no elements.
 
     An empty array is never a node and never reaches an engine; its result
     is this empty buffer.
     """
-    out = object.__new__(Array)
-    out._meta = meta
-    out._data = _seal_ndarray(np.empty(meta.buffer_shape, meta.dtype))
-    out._node = None
-    out._locks = ()
-    return out
+    return _host_array(meta, np.empty(meta.buffer_shape, meta.dtype))
 
 
 def _empty_with_shape(
@@ -216,12 +232,9 @@ def _reshape_layout(
     if array.meta == meta:
         return array
     if array._data is not None:
-        out = object.__new__(Array)
-        out._meta = meta
-        out._data = np.reshape(array._data, meta.buffer_shape)
-        out._node = None
-        out._locks = array._locks
-        return out
+        return _host_array(
+            meta, np.reshape(array._data, meta.buffer_shape), array._locks
+        )
     if meta.wire_desc == array.meta.wire_desc:
         return _with_meta(array, meta)
     shape_attr = np.asarray(meta.buffer_shape, dtype=np.int32)
@@ -842,7 +855,7 @@ class Array:
             )
         return result.astype(self.dtype)
 
-    def view(
+    def window(
         self,
         region: slice | tuple[Any, ...] | None = None,
         *,
@@ -852,7 +865,9 @@ class Array:
         height: int | None = None,
         mode: str = "crop_oob_valid",
     ) -> "Array":
-        """Window into this array.
+        """A window into this array: the rect of ``left``, ``top``,
+        ``width`` and ``height``, or the slice key ``region``, as
+        ``x[region]`` takes it.
 
         ``mode`` sets the result's canvas and how far a read past its
         edge may reach:
@@ -870,14 +885,14 @@ class Array:
         if region is None:
             if self._meta.ndim == 0:
                 raise TypeError(
-                    "a zero-dimensional array has no rows or columns to view"
+                    "a zero-dimensional array has no rows or columns for a window"
                 )
             if self._meta.is_1d:
                 raise TypeError(
-                    "a 1D array is viewed with a slice, not left, top, width, height"
+                    "the window of a 1D array is a slice, not left, top, width, height"
                 )
             window = _window_from_rect(left, top, width, height)
-            return self._view_window(window, mode=mode)
+            return self._window_op(window, mode=mode)
         if any(v is not None for v in (left, top, width, height)):
             raise TypeError("cannot mix a slice region with left, top, width, height")
         stand_ins = _index_key_stand_ins(region)
@@ -895,17 +910,17 @@ class Array:
                 return _empty_with_shape(self, shape)
             return _reshape_layout(self, shape)
         if self._meta.size == 0:
-            return self._empty_view(region)
+            return self._empty_window(region)
         try:
-            return self._view_region(region, mode=mode)
+            return self._window_region(region, mode=mode)
         except _EmptySelection:
-            return self._empty_view(region)
+            return self._empty_window(region)
         except NotImplementedError:
             # A key this array cannot gather still gives NumPy's result
             # when that result is empty.
             if self._indexed_shape(region) is None:
                 raise
-            return self._empty_view(region)
+            return self._empty_window(region)
 
     def _indexed_shape(self, region: Any) -> Optional[Tuple[int, ...]]:
         """The shape of NumPy's result of indexing this array with
@@ -916,7 +931,7 @@ class Array:
         shape = stand_in[region].shape
         return shape if prod(shape) == 0 else None
 
-    def _empty_view(self, region: Any) -> "Array":
+    def _empty_window(self, region: Any) -> "Array":
         """The empty result of indexing this array with ``region``."""
         shape = self._indexed_shape(region)
         if shape is None:
@@ -930,16 +945,16 @@ class Array:
             )
         return _empty_with_shape(self, shape)
 
-    def _view_region(self, region: Any, *, mode: str) -> "Array":
-        """``view`` of an index key ``region``, when no axis is empty."""
+    def _window_region(self, region: Any, *, mode: str) -> "Array":
+        """``window`` of an index key ``region``, when no axis is empty."""
         axes, new_axes = _expand_index_key(region, self._meta)
         source, axes, squeezed = _take_spatial_indices(self, axes)
         meta = source._meta
         if meta.is_1d:
             row = _reshape_layout(source, (1, meta.width))
             window = _window_from_slices(row._meta, slice(None), axes[0])
-            viewed = row._view_window(window, mode=mode)
-            shape = [viewed.meta.width]
+            windowed = row._window_op(window, mode=mode)
+            shape = [windowed.meta.width]
         else:
             if meta.channel_axis is None:
                 window = _window_from_slices(meta, *axes)
@@ -952,9 +967,9 @@ class Array:
                     axes[meta.channel_axis],
                     axes[0] if meta.ndim == 4 else None,
                 )
-            viewed = source._view_window(window, mode=mode)
-            shape = list(viewed.shape)
-        # The viewed array has every axis of the key that an int does not
+            windowed = source._window_op(window, mode=mode)
+            shape = list(windowed.shape)
+        # The windowed array has every axis of the key that an int does not
         # drop, and each squeezed row or column as length 1.
         kept = [
             axis
@@ -964,10 +979,10 @@ class Array:
         shape = [size for size, axis in zip(shape, kept) if axis not in squeezed]
         for position in new_axes:
             shape.insert(position, 1)
-        return _reshape_layout(viewed, tuple(shape))
+        return _reshape_layout(windowed, tuple(shape))
 
-    def _view_window(self, window: _Window, *, mode: str) -> "Array":
-        """The ``view`` op for ``window``, or this array when it is all of it."""
+    def _window_op(self, window: _Window, *, mode: str) -> "Array":
+        """The ``window`` op for ``window``, or this array when it is all of it."""
         import mufusion as mu
 
         if window.is_full(self._meta) and mode != "crop_reset_canvas":
@@ -989,7 +1004,7 @@ class Array:
         if window.col_step != 1:
             attrs["col_step"] = window.col_step
 
-        return _without_dropped_axes(mu.view(self, **attrs), window)
+        return _without_dropped_axes(mu.window(self, **attrs), window)
 
     def crop(
         self,
@@ -1000,8 +1015,8 @@ class Array:
         width: int | None = None,
         height: int | None = None,
     ) -> "Array":
-        """Hard window: same as ``view(..., mode="crop_oob_invalid")``."""
-        return self.view(
+        """Hard window: same as ``window(..., mode="crop_oob_invalid")``."""
+        return self.window(
             region,
             left=left,
             top=top,
@@ -1118,8 +1133,68 @@ class Array:
             and dest == np.dtype(np.uint8)
             and self._data is not None
         ):
-            return _bool_as_uint8(self)
+            return _host_array(
+                self.meta.copy(dtype=dest), self._data.view(dest), self._locks
+            )
         return mu.cast_dtype(self, dtype=dest.name)
+
+    def view(self, dtype: Any = _MISSING, type: Any = _MISSING) -> "Array":
+        """NumPy's ``view``: this array's samples, read as ``dtype``.
+
+        ``x.view()`` and ``x.view(x.dtype)`` give a new handle to the same
+        samples. A bool array read as ``uint8`` keeps every byte, as in
+        NumPy, and so does a ``uint8`` array read as ``bool`` where the
+        array has its pixels, as a source array does: the bool shares
+        them. What an operation gives for a bool byte other than 0 or 1 is
+        not specified. A computed ``uint8`` array read as ``bool``, another
+        ``dtype``, and a ``type`` such as ``np.ndarray``, raise
+        ``NotImplementedError``; ``x.realize().view(...)`` gives NumPy's
+        result. An argument NumPy rejects raises NumPy's error.
+
+        The window of a rect or a slice is ``window``.
+        """
+        given = {}
+        if dtype is not _MISSING:
+            given["dtype"] = dtype
+        if type is not _MISSING:
+            given["type"] = type
+        # NumPy views a stand-in of this array's last axis, so it raises its
+        # own error for an argument it rejects, such as a dtype whose size
+        # does not divide the last axis.
+        stand_in = np.empty((1,) * (self.ndim - 1) + self.shape[-1:], self.dtype)
+        result = stand_in.view(**given)
+        if "type" in given or (isclass(dtype) and issubclass(dtype, np.ndarray)):
+            raise NotImplementedError(
+                "mu.Array.view takes no type: an mu.Array is not an ndarray; "
+                "x.realize() gives the ndarray"
+            )
+        if result.dtype == self.dtype:
+            return _with_meta(self, self._meta)
+        bool_and_uint8 = {np.dtype(np.bool_), np.dtype(np.uint8)}
+        if self._data is not None and {self.dtype, result.dtype} == bool_and_uint8:
+            return _host_array(
+                self.meta.copy(dtype=result.dtype),
+                self._data.view(result.dtype),
+                self._locks,
+            )
+        if _is_bool(self.dtype) and result.dtype == np.dtype(np.uint8):
+            # Temporary: a bitcast node replaces this once the engine has
+            # one. Until then the bytes are kept only because cast_dtype
+            # copies each bool byte, which test_array_numpy.py's
+            # test_a_bool_array_viewed_as_uint8_keeps_every_byte checks.
+            return self.astype(np.uint8)
+        if self.dtype == np.dtype(np.uint8) and _is_bool(result.dtype):
+            raise NotImplementedError(
+                "view of a computed uint8 array as bool is not supported: the "
+                "engine has no op that reads an array's bytes as another dtype; "
+                "x.astype(bool) gives the same bools where each byte is 0 or 1"
+            )
+        raise NotImplementedError(
+            f"view of a {self.dtype} array as {result.dtype} is not supported: "
+            "mu.Array.view reads an array as its own dtype, bool as uint8, or "
+            "a uint8 source array as bool; x.realize().view(dtype) gives "
+            "NumPy's result"
+        )
 
     def convert_type(
         self,
@@ -1216,7 +1291,6 @@ from ._operands import (  # noqa: E402
 from ._ops.axes import reshape, squeeze, swapaxes, transpose  # noqa: E402
 from ._ops.color import matmul  # noqa: E402
 from ._ops.geometry import (  # noqa: E402
-    _bool_as_uint8,
     _repeated_axes,
     repeat,
     take,

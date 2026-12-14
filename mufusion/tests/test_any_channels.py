@@ -40,15 +40,15 @@ def _assert_graph_channels(graph: dict, channels: int, op: str) -> None:
 
 
 @pytest.mark.parametrize("channels", [2, 5])
-def test_view_pad_orientation_any_channels(channels, monkeypatch):
+def test_window_pad_orientation_any_channels(channels, monkeypatch):
     src = _hwc(channels)
     t = Array(src)
 
-    viewed, view_graph = _realize_graph(
-        monkeypatch, t.view(left=1, top=1, width=3, height=2)
+    windowed, window_graph = _realize_graph(
+        monkeypatch, t.window(left=1, top=1, width=3, height=2)
     )
-    _assert_graph_channels(view_graph, channels, "view")
-    np.testing.assert_array_equal(viewed, src[1:3, 1:4])
+    _assert_graph_channels(window_graph, channels, "window")
+    np.testing.assert_array_equal(windowed, src[1:3, 1:4])
 
     padded, pad_graph = _realize_graph(
         monkeypatch,
@@ -68,17 +68,17 @@ def test_view_pad_orientation_any_channels(channels, monkeypatch):
 
 
 def _assert_gather_channels(graph: dict, src_channels: int, dest_channels: int) -> None:
-    """One ``view`` gathers the channels. A ``reshape`` may follow it to
+    """One ``window`` gathers the channels. A ``reshape`` may follow it to
     drop the channel axis; it moves no pixels."""
     ops = [node["op"] for node in graph["nodes"]]
-    assert [op for op in ops if op != "reshape"] == ["view"]
-    node = graph["nodes"][ops.index("view")]
+    assert [op for op in ops if op != "reshape"] == ["window"]
+    node = graph["nodes"][ops.index("window")]
     by_id = {desc["id"]: _desc_channels(desc) for desc in graph["array_descs"]}
     assert by_id[node["inputs"][0]] == src_channels
     assert by_id[node["outputs"][0]] == dest_channels
 
 
-def test_view_n_to_1(monkeypatch):
+def test_window_n_to_1(monkeypatch):
     src = _hwc(5)
     got, graph = _realize_graph(monkeypatch, Array(src)[1:3, 1:4, 2])
     _assert_gather_channels(graph, 5, 1)
@@ -88,7 +88,7 @@ def test_view_n_to_1(monkeypatch):
     np.testing.assert_array_equal(last, src[..., -1])
 
 
-def test_view_channel_cut_and_list(monkeypatch):
+def test_window_channel_cut_and_list(monkeypatch):
     src = _hwc(5)
     t = Array(src)
     via_slice, slice_graph = _realize_graph(monkeypatch, t[:, :, 1:4])
@@ -99,7 +99,7 @@ def test_view_channel_cut_and_list(monkeypatch):
     np.testing.assert_array_equal(via_list, src[:, :, [1, 2, 3]])
 
 
-def test_view_rgb_to_bgr(monkeypatch):
+def test_window_rgb_to_bgr(monkeypatch):
     src = np.arange(2 * 3 * 3, dtype=np.float32).reshape(2, 3, 3) + 1.0
     t = Array(src)
     via_list, list_graph = _realize_graph(monkeypatch, t[:, :, [2, 1, 0]])
@@ -110,14 +110,14 @@ def test_view_rgb_to_bgr(monkeypatch):
     np.testing.assert_array_equal(via_rev, src[:, :, ::-1])
 
 
-def test_view_rgba_to_bgra():
+def test_window_rgba_to_bgra():
     src = np.arange(2 * 2 * 4, dtype=np.float32).reshape(2, 2, 4) + 1.0
     got = Array(src)[:, :, [2, 1, 0, 3]].realize()
     np.testing.assert_array_equal(got, src[:, :, [2, 1, 0, 3]])
     assert not np.array_equal(got, src[:, :, ::-1])
 
 
-def test_view_rejects_bad_indices_and_mono_channel():
+def test_window_rejects_bad_indices_and_mono_channel():
     src = _hwc(5)
     t = Array(src)
     with pytest.raises(IndexError, match="valid indices"):
@@ -133,7 +133,7 @@ def test_view_rejects_bad_indices_and_mono_channel():
     np.testing.assert_array_equal(t[:, :, 1:4:-1].realize(), src[:, :, 1:4:-1])
     np.testing.assert_array_equal(t[:, :, []].realize(), src[:, :, []])
     with pytest.raises(IndexError, match="out of bounds"):
-        mu.view(
+        mu.window(
             t,
             left=0,
             top=0,
@@ -142,7 +142,7 @@ def test_view_rejects_bad_indices_and_mono_channel():
             src_channels=[7],
         )
     with pytest.raises(IndexError, match="out of bounds"):
-        mu.view(
+        mu.window(
             t,
             left=0,
             top=0,

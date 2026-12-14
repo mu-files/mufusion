@@ -1,4 +1,4 @@
-"""View / crop: dest coverage through a second window, rotate, and slice keys."""
+"""Window / crop: dest coverage through a second window, rotate, and slice keys."""
 
 from __future__ import annotations
 
@@ -13,16 +13,16 @@ from muraw.raw_render import DemosaicAlgorithm, demosaic
 from muraw.tiff_metadata import Orientation
 
 
-def test_two_windows_first_view_maps_canvas():
-    """First view is inside the source. Second crop reaches past the first.
+def test_two_windows_first_window_maps_canvas():
+    """First window is inside the source. Second crop reaches past the first.
 
-    A view maps the source canvas so the second window can read source pixels.
+    A window maps the source canvas so the second window can read source pixels.
     """
     src = np.arange(5 * 7, dtype=np.float32).reshape(5, 7) + 1.0
     left0, top0, width0, height0 = 1, 1, 3, 3
     left1, top1, width1, height1 = -1, -1, 5, 5
 
-    t = Array(src).view(
+    t = Array(src).window(
         left=left0,
         top=top0,
         width=width0,
@@ -46,10 +46,10 @@ def test_two_crops_first_hard_crop_rejects_second():
         t.crop(left=-1, top=-1, width=5, height=5)
 
 
-def test_view_restore_full_source():
-    """6×6 → view(1,1,4,4) → crop(-1,-1,6,6) is the full input."""
+def test_window_restore_full_source():
+    """6×6 → window(1,1,4,4) → crop(-1,-1,6,6) is the full input."""
     src = np.arange(6 * 6, dtype=np.float32).reshape(6, 6) + 1.0
-    t = Array(src).view(left=1, top=1, width=4, height=4)
+    t = Array(src).window(left=1, top=1, width=4, height=4)
     assert t.meta.canvas == (0, 0, 6, 6)
     t = t.crop(left=-1, top=-1, width=6, height=6)
     np.testing.assert_array_equal(t.realize(), src)
@@ -66,12 +66,12 @@ def _rot90_cw(a: np.ndarray) -> np.ndarray:
     "core engine runs an orientation in a stage of its own, which keeps only the "
     "result's rows and columns",
 )
-def test_view_rotate_crop_maps_canvas():
-    """``view → orientation(ROTATE_90_CW) → crop``.
+def test_window_rotate_crop_maps_canvas():
+    """``window → orientation(ROTATE_90_CW) → crop``.
 
     Second crop is ``left=-6``, ``width=2w`` (wider than the rotated square).
 
-    The view maps the source canvas. Orientation remaps that canvas. The
+    The window maps the source canvas. Orientation remaps that canvas. The
     second crop is a strip of the rotated source.
     """
     w = 8
@@ -81,7 +81,7 @@ def test_view_rotate_crop_maps_canvas():
     left0 = (w - side) // 2
     top0 = (h - side) // 2
 
-    t = Array(src).view(
+    t = Array(src).window(
         left=left0,
         top=top0,
         width=side,
@@ -119,23 +119,23 @@ def test_crop_rotate_crop_rejects_second():
 def test_slice_form_matches_rect_pixels():
     src = np.arange(5 * 7, dtype=np.float32).reshape(5, 7) + 1.0
     t = Array(src)
-    rect = t.view(left=1, top=2, width=3, height=2)
-    via_s = t.view(np.s_[2:4, 1:4])
-    via_tuple = t.view((slice(2, 4), slice(1, 4)))
+    rect = t.window(left=1, top=2, width=3, height=2)
+    via_s = t.window(np.s_[2:4, 1:4])
+    via_tuple = t.window((slice(2, 4), slice(1, 4)))
     want = src[2:4, 1:4]
     for got in (rect, via_s, via_tuple):
         np.testing.assert_array_equal(got.realize(), want)
     assert via_s.meta.canvas == rect.meta.canvas
 
 
-def test_crop_slice_bounds_reads_view_does_not():
+def test_crop_slice_bounds_reads_window_does_not():
     src = np.arange(5 * 7, dtype=np.float32).reshape(5, 7) + 1.0
     t = Array(src)
-    viewed = t.view(np.s_[2:4, 1:4])
+    windowed = t.window(np.s_[2:4, 1:4])
     cropped = t.crop(np.s_[2:4, 1:4])
-    np.testing.assert_array_equal(viewed.realize(), cropped.realize())
-    assert viewed.meta.canvas == cropped.meta.canvas == (0, 0, 7, 5)
-    assert viewed.meta.readable == (0, 0, 7, 5)
+    np.testing.assert_array_equal(windowed.realize(), cropped.realize())
+    assert windowed.meta.canvas == cropped.meta.canvas == (0, 0, 7, 5)
+    assert windowed.meta.readable == (0, 0, 7, 5)
     assert cropped.meta.readable == (1, 2, 3, 2)
 
 
@@ -264,38 +264,38 @@ def test_newaxis_past_four_axes_raises():
 def test_slice_rejects_step_and_mixed_args():
     t = Array(np.zeros((4, 6), dtype=np.float32))
     with pytest.raises(TypeError, match="slice indices must be integers"):
-        t.view(slice(None, None, 1.0))
+        t.window(slice(None, None, 1.0))
     with pytest.raises(TypeError, match="slice indices must be integers"):
-        t.view(slice(None, None, 2.0))
+        t.window(slice(None, None, 2.0))
     with pytest.raises(TypeError, match="slice indices must be integers"):
-        t.view(slice(1.5, 3, None))
+        t.window(slice(1.5, 3, None))
     with pytest.raises(TypeError, match="mix"):
-        t.view(np.s_[1:3, :], left=0)
+        t.window(np.s_[1:3, :], left=0)
     with pytest.raises(TypeError, match="slice region or left"):
-        t.view(left=1, top=1)
+        t.window(left=1, top=1)
     with pytest.raises(IndexError, match="out of bounds"):
-        t.view(((2, 4), (1, 5)))
+        t.window(((2, 4), (1, 5)))
     rgb = Array(np.zeros((4, 6, 3), dtype=np.float32))
     np.testing.assert_array_equal(
-        rgb.view(np.s_[1:3, 2:5, :]).realize(),
+        rgb.window(np.s_[1:3, 2:5, :]).realize(),
         np.zeros((2, 3, 3), dtype=np.float32),
     )
     np.testing.assert_array_equal(
-        rgb.view(np.s_[1:3, 2:5, 0:2]).realize(),
+        rgb.window(np.s_[1:3, 2:5, 0:2]).realize(),
         np.zeros((2, 3, 2), dtype=np.float32),
     )
     with pytest.raises(TypeError, match="slice indices must be integers"):
-        rgb.view((slice(None), slice(None), slice(None, None, 1.0)))
+        rgb.window((slice(None), slice(None), slice(None, None, 1.0)))
     with pytest.raises(IndexError, match="too many indices"):
-        t.view(np.s_[:, :, :])
+        t.window(np.s_[:, :, :])
     with pytest.raises(IndexError, match="ellipsis"):
-        t.view((..., ...))
+        t.window((..., ...))
     with pytest.raises(TypeError, match="must be an int"):
-        t.view(left=1.5, top=0, width=2, height=2)
+        t.window(left=1.5, top=0, width=2, height=2)
     with pytest.raises(TypeError, match="must be an int"):
-        t.view(left=True, top=0, width=2, height=2)
+        t.window(left=True, top=0, width=2, height=2)
     with pytest.raises(ValueError, match="invalid box"):
-        t.view(left=0, top=0, width=0, height=2)
+        t.window(left=0, top=0, width=0, height=2)
 
 
 def _mono() -> np.ndarray:
@@ -313,11 +313,11 @@ def _rgb() -> np.ndarray:
     [np.s_[::-1, :], np.s_[:, ::-1], np.s_[::-1, ::-1], np.s_[4:1:-1, 5:1:-1]],
     ids=["flipud", "fliplr", "rot180", "partial"],
 )
-@pytest.mark.parametrize("method", ["view", "crop", "getitem"])
+@pytest.mark.parametrize("method", ["window", "crop", "getitem"])
 def test_reverse_slice_matches_numpy(src, key, method):
     t = Array(src)
-    if method == "view":
-        got = t.view(key)
+    if method == "window":
+        got = t.window(key)
     elif method == "crop":
         got = t.crop(key)
     else:
@@ -328,7 +328,7 @@ def test_reverse_slice_matches_numpy(src, key, method):
 def test_reverse_slice_rgb_keeps_all_channels():
     src = _rgb()
     np.testing.assert_array_equal(
-        Array(src).view(np.s_[::-1, :, :]).realize(), src[::-1, :, :]
+        Array(src).window(np.s_[::-1, :, :]).realize(), src[::-1, :, :]
     )
 
 
@@ -350,49 +350,51 @@ def test_empty_slice_matches_numpy(key):
 def test_ellipsis_fills_remaining_axes():
     src = _mono()
     t = Array(src)
-    np.testing.assert_array_equal(t.view(...).realize(), src)
-    np.testing.assert_array_equal(t.view(np.s_[1:4, ...]).realize(), src[1:4])
-    np.testing.assert_array_equal(t.view(np.s_[1:4, 2:6, ...]).realize(), src[1:4, 2:6])
+    np.testing.assert_array_equal(t.window(...).realize(), src)
+    np.testing.assert_array_equal(t.window(np.s_[1:4, ...]).realize(), src[1:4])
+    np.testing.assert_array_equal(
+        t.window(np.s_[1:4, 2:6, ...]).realize(), src[1:4, 2:6]
+    )
     rgb = _rgb()
     tr = Array(rgb)
-    np.testing.assert_array_equal(tr.view(...).realize(), rgb)
+    np.testing.assert_array_equal(tr.window(...).realize(), rgb)
     np.testing.assert_array_equal(tr[:].realize(), rgb[:])
     np.testing.assert_array_equal(tr[1:4].realize(), rgb[1:4])
     np.testing.assert_array_equal(
-        tr.view(np.s_[1:4, 2:6, ...]).realize(), rgb[1:4, 2:6]
+        tr.window(np.s_[1:4, 2:6, ...]).realize(), rgb[1:4, 2:6]
     )
     np.testing.assert_array_equal(
-        tr.view(np.s_[1:4, 2:6, ..., :]).realize(), rgb[1:4, 2:6]
+        tr.window(np.s_[1:4, 2:6, ..., :]).realize(), rgb[1:4, 2:6]
     )
 
 
-def test_reverse_crop_bounds_reads_view_does_not():
-    """A reversed crop reads only its box. A reversed view may read the
+def test_reverse_crop_bounds_reads_window_does_not():
+    """A reversed crop reads only its box. A reversed window may read the
     parent canvas."""
     src = _mono()
     t = Array(src)
     key = np.s_[4:1:-1, 1:4]
-    viewed = t.view(key)
+    windowed = t.window(key)
     cropped = t.crop(key)
     want = src[key]
-    assert viewed._node is not None and viewed._node.op is Op.view
-    np.testing.assert_array_equal(viewed.realize(), want)
+    assert windowed._node is not None and windowed._node.op is Op.window
+    np.testing.assert_array_equal(windowed.realize(), want)
     np.testing.assert_array_equal(cropped.realize(), want)
     # First sample is source (row 4, col 1). The crop's readable rect sits
     # on that box.
     assert cropped.meta.readable == (1, 4, 3, 3)
     with pytest.raises(ValueError, match="outside the readable rect"):
         cropped.crop(left=-1, top=0, width=5, height=3)
-    extra = viewed.crop(left=-1, top=0, width=5, height=3)
+    extra = windowed.crop(left=-1, top=0, width=5, height=3)
     np.testing.assert_array_equal(extra.realize(), src[4:1:-1, 0:5])
 
 
-def test_view_flip_reaches_back_with_negative_top():
-    """A flipped view of a canvas-keeping window can step one row past it."""
+def test_window_flip_reaches_back_with_negative_top():
+    """A flipped window of a canvas-keeping window can step one row past it."""
     src = _mono()
-    windowed = Array(src).view(left=1, top=1, width=4, height=3)
-    flipped = windowed.view(np.s_[::-1, :])
-    extra = flipped.view(left=0, top=-1, width=4, height=4)
+    windowed = Array(src).window(left=1, top=1, width=4, height=3)
+    flipped = windowed.window(np.s_[::-1, :])
+    extra = flipped.window(left=0, top=-1, width=4, height=4)
     np.testing.assert_array_equal(extra.realize(), src[4:0:-1, 1:5])
 
 
@@ -404,41 +406,41 @@ def test_view_flip_reaches_back_with_negative_top():
         ("crop_reset_canvas", (0, 0), (0, 0, 55, 37), (0, 0, 55, 37)),
     ],
 )
-def test_view_mode_sets_canvas_and_readable_rect(mode, origin, canvas, readable):
+def test_window_mode_sets_canvas_and_readable_rect(mode, origin, canvas, readable):
     """Only ``crop_reset_canvas`` starts a new canvas; the other two
     differ in what a read may reach."""
     x = Array(np.zeros((40, 60, 3), np.float32))
-    got = x.view(np.s_[3:, 5:], mode=mode).meta
+    got = x.window(np.s_[3:, 5:], mode=mode).meta
     assert (got.origin, got.canvas, got.readable) == (origin, canvas, readable)
 
 
-def test_soft_view_of_a_reset_canvas_reaches_its_canvas():
-    """A ``crop_reset_canvas`` view has nothing past it, so a later
-    ``crop_oob_valid`` view may read up to its edge and no further."""
+def test_soft_window_of_a_reset_canvas_reaches_its_canvas():
+    """A ``crop_reset_canvas`` window has nothing past it, so a later
+    ``crop_oob_valid`` window may read up to its edge and no further."""
     src = _mono()
-    image = Array(src).view(np.s_[1:5, 1:6], mode="crop_reset_canvas")
-    inner = image.view(np.s_[1:3, 1:4])
+    image = Array(src).window(np.s_[1:5, 1:6], mode="crop_reset_canvas")
+    inner = image.window(np.s_[1:3, 1:4])
     assert inner.meta.oob_valid
-    outer = inner.view(left=-1, top=-1, width=5, height=4)
+    outer = inner.window(left=-1, top=-1, width=5, height=4)
     np.testing.assert_array_equal(outer.realize(), src[1:5, 1:6])
     with pytest.raises(ValueError, match="outside the readable rect"):
-        inner.view(left=-2, top=-1, width=5, height=4)
+        inner.window(left=-2, top=-1, width=5, height=4)
 
 
-def test_view_rejects_an_unknown_mode():
+def test_window_rejects_an_unknown_mode():
     with pytest.raises(ValueError):
-        Array(_mono()).view(np.s_[1:3, 1:3], mode="reset")
+        Array(_mono()).window(np.s_[1:3, 1:3], mode="reset")
 
 
-def test_view_of_a_slice_reads_only_the_slice():
-    """A view of a NumPy slice may not reach past the slice, even with
+def test_window_of_a_slice_reads_only_the_slice():
+    """A window of a NumPy slice may not reach past the slice, even with
     ``crop_oob_valid``, and keeps the slice's canvas."""
     x = Array(np.zeros((40, 60), np.float32))[3:, 5:]
-    viewed = x.view(np.s_[2:10, 4:20], mode="crop_oob_valid")
-    assert not viewed.meta.oob_valid
-    assert viewed.meta.canvas == (0, 0, 60, 40)
+    windowed = x.window(np.s_[2:10, 4:20], mode="crop_oob_valid")
+    assert not windowed.meta.oob_valid
+    assert windowed.meta.canvas == (0, 0, 60, 40)
     with pytest.raises(ValueError, match="outside the readable rect"):
-        x.view(left=-1, top=0, width=4, height=4)
+        x.window(left=-1, top=0, width=4, height=4)
 
 
 def test_realized_slice_is_its_own_canvas():
@@ -454,7 +456,7 @@ def _demosaiced(x):
 
 def test_demosaic_of_a_slice_pads_at_the_slice_edge():
     """A slice keeps its parent's canvas but reads only itself, so its
-    demosaic equals the demosaic of a copy of it. A view that may read
+    demosaic equals the demosaic of a copy of it. A window that may read
     past its edges takes the parent's pixels there instead."""
     src = np.random.default_rng(1).random((40, 60), dtype=np.float32)
     key = np.s_[4:30, 6:50]
@@ -462,7 +464,7 @@ def test_demosaic_of_a_slice_pads_at_the_slice_edge():
     copy = _demosaiced(Array(np.ascontiguousarray(src[key])))
     np.testing.assert_array_equal(_demosaiced(x[key]), copy)
     np.testing.assert_array_equal(
-        _demosaiced(x.view(key, mode="crop_oob_valid")), _demosaiced(x)[key]
+        _demosaiced(x.window(key, mode="crop_oob_valid")), _demosaiced(x)[key]
     )
 
 

@@ -61,7 +61,7 @@ def rot90(m: ArrayLike, k: int = 1, axes: Tuple[int, int] = (0, 1)) -> "Array":
 def flip(m: ArrayLike, axis: Any = None) -> "Array":
     """Reverse the samples along ``axis``. Same arguments as ``numpy.flip``.
 
-    ``axis=None`` flips every axis. A canvas-keeping view, so a later crop
+    ``axis=None`` flips every axis. A canvas-keeping window, so a later crop
     can still reach the parent.
     """
     _values_only(axis, "mu.flip's axis")
@@ -72,7 +72,7 @@ def flip(m: ArrayLike, axis: Any = None) -> "Array":
         slice(None, None, -1) if position in flipped else slice(None)
         for position in range(ndim)
     )
-    return m.view(key, mode="crop_oob_valid")
+    return m.window(key, mode="crop_oob_valid")
 
 
 def fliplr(m: ArrayLike) -> "Array":

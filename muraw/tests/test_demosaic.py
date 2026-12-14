@@ -83,7 +83,7 @@ def cfa_full():
 
 @pytest.fixture(scope="module")
 def cfa_data(cfa_full):
-    """Center view of the CFA for the dtype and agreement checks."""
+    """Center window of the CFA for the dtype and agreement checks."""
     cfa, cfa_pattern = cfa_full
     return _center_window(cfa, _CONSISTENCY_SIZE), cfa_pattern
 
@@ -454,7 +454,7 @@ def test_demosaic_then_crop_matches_post_process_slice(algorithm, cx, cy):
     post = full[cy : cy + ch, cx : cx + cw]
     fused = (
         demosaic(Array(cfa), "RGGB", algorithm=algorithm, dst_dtype="float32")
-        .view(
+        .window(
             left=cx,
             top=cy,
             width=cw,

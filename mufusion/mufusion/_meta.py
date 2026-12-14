@@ -132,8 +132,8 @@ class ArrayMeta:
     origin: Tuple[int, int] = (0, 0)
     # Rect in that same system: (x0, y0, width, height). The image this
     # array was cut from: ops that read pixel positions, such as a
-    # vignette's optical center, measure them in it. A view keeps its
-    # parent's canvas; a view with ``mode="crop_reset_canvas"`` starts a
+    # vignette's optical center, measure them in it. A window keeps its
+    # parent's canvas; a window with ``mode="crop_reset_canvas"`` starts a
     # new one at its own rect, at origin (0, 0). When this array is the
     # whole canvas, (x0, y0) is (origin col, origin row).
     canvas: Tuple[int, int, int, int] = (0, 0, 0, 0)
@@ -148,7 +148,7 @@ class ArrayMeta:
     # Whether a read past this array's rows and columns, such as the halo
     # of a demosaic, may take the canvas's pixels there. When false, it is
     # padded at this array's edge, as for an array of its own. A NumPy
-    # slice is false; a ``view`` with the default ``mode="crop_oob_valid"``
+    # slice is false; a ``window`` with the default ``mode="crop_oob_valid"``
     # keeps its parent's value. An array that is its whole canvas is true.
     oob_valid: bool = True
     # Fifteen int32s of the wire desc, with the id slot zero. Realize

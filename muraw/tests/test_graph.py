@@ -23,7 +23,7 @@ from muraw.raw_render import DemosaicAlgorithm, demosaic
 
 def test_catalog_engine_ops_io():
     """The catalog is data, and the public names are callables."""
-    for op in (Op.subtract, Op.view, Op.pad, Op.orientation, Op.cast_dtype):
+    for op in (Op.subtract, Op.window, Op.pad, Op.orientation, Op.cast_dtype):
         assert OPS_BY_OP[op].meta.op is op
     assert callable(mu.cast_dtype)
     assert callable(mu.convert_dtype)
@@ -33,7 +33,7 @@ def test_catalog_engine_ops_io():
     x = Array(np.zeros((2, 2), dtype=np.float32))
     assert infer_out_meta(spec, x, {}).channels == 3
     assert callable(mu.lut)
-    assert Op.view in get_default_engine().supported_ops
+    assert Op.window in get_default_engine().supported_ops
 
 
 def _engine_op(in_channels: tuple, variable_input: bool = False):
@@ -110,25 +110,25 @@ def test_array_origin_kwarg():
     assert src.meta.canvas == (-5, -3, 6, 4)
 
 
-def test_view_emit_meta_updates_origin_and_size():
-    """Default view accumulates origin; crop_reset_canvas re-zeros it."""
+def test_window_emit_meta_updates_origin_and_size():
+    """Default window accumulates origin; crop_reset_canvas re-zeros it."""
     base = Array(np.arange(5 * 7, dtype=np.float32).reshape(5, 7))
-    cat = base.view(left=1, top=2, width=3, height=2)
+    cat = base.window(left=1, top=2, width=3, height=2)
     assert cat.meta.height == 2 and cat.meta.width == 3
     assert cat.meta.origin == (2, 1)
     assert cat.meta.canvas == (0, 0, 7, 5)
-    assert cat._node is not None and cat._node.op is Op.view
+    assert cat._node is not None and cat._node.op is Op.window
 
-    cat2 = cat.view(left=1, top=0, width=2, height=1)
+    cat2 = cat.window(left=1, top=0, width=2, height=1)
     assert cat2.meta.origin == (2, 2)
 
-    reset = base.view(left=1, top=2, width=3, height=2, mode="crop_reset_canvas")
+    reset = base.window(left=1, top=2, width=3, height=2, mode="crop_reset_canvas")
     assert reset.meta.origin == (0, 0)
 
-    # crop_reset_canvas starts a new canvas on the view, also when the
+    # crop_reset_canvas starts a new canvas on the window, also when the
     # parent has an origin of its own.
     shifted = Array(np.zeros((10, 10), dtype=np.float32), origin=(4, 5))
-    reset_shifted = shifted.view(
+    reset_shifted = shifted.window(
         left=2, top=3, width=4, height=4, mode="crop_reset_canvas"
     )
     assert reset_shifted.meta.canvas == (0, 0, 4, 4)
@@ -155,9 +155,9 @@ def test_orientation_emit_meta_swaps_hw():
 
 
 def _orientation_op(code: int) -> str:
-    """The op ``mu.orientation`` emits for TIFF ``code``: a view for the
+    """The op ``mu.orientation`` emits for TIFF ``code``: a window for the
     codes that keep each row a row, the orientation op for the rest."""
-    return "view" if code in (2, 3, 4) else "orientation"
+    return "window" if code in (2, 3, 4) else "orientation"
 
 
 def _tiff_orientation_numpy(arr: np.ndarray, code: int) -> np.ndarray:
@@ -217,13 +217,13 @@ def test_engine_orientation_executes_all_tiff_codes(monkeypatch):
 
 
 def test_orientation_flips_match_the_orientation_op():
-    """Codes 2–4 are a view, with the meta, pixels and canvas of the
-    orientation op: a view past the edge of the result reads the parent
+    """Codes 2–4 are a window, with the meta, pixels and canvas of the
+    orientation op: a window past the edge of the result reads the parent
     pixels the canvas maps there."""
     from mufusion._engines.graph import emit
 
     samples = np.arange(9 * 10 * 3, dtype=np.float32).reshape(9, 10, 3)
-    windowed = Array(samples).view(left=2, top=1, width=6, height=5)
+    windowed = Array(samples).window(left=2, top=1, width=6, height=5)
     cases = {
         "packed": Array(samples),
         "mono": Array(samples[..., 0].copy()),
@@ -243,7 +243,7 @@ def test_orientation_flips_match_the_orientation_op():
             )
             if name == "window on a larger canvas":
                 np.testing.assert_array_equal(
-                    got.view(**_PAST_THE_WINDOW).realize(),
+                    got.window(**_PAST_THE_WINDOW).realize(),
                     _tiff_orientation_numpy(samples[0:7, 1:9], code),
                     err_msg=f"{code}",
                 )
@@ -261,17 +261,17 @@ _PAST_THE_WINDOW = dict(left=-1, top=-1, width=8, height=7)
     "the core engine runs an orientation in a stage of its own, which keeps only "
     "the result's rows and columns",
 )
-def test_a_view_past_the_orientation_op_reads_its_canvas():
-    """A view past the edge of the orientation op's result reads the parent
-    pixels its canvas maps there, as a view past the edge of a flip does."""
+def test_a_window_past_the_orientation_op_reads_its_canvas():
+    """A window past the edge of the orientation op's result reads the parent
+    pixels its canvas maps there, as a window past the edge of a flip does."""
     from mufusion._engines.graph import emit
 
     samples = np.arange(9 * 10 * 3, dtype=np.float32).reshape(9, 10, 3)
-    windowed = Array(samples).view(left=2, top=1, width=6, height=5)
+    windowed = Array(samples).window(left=2, top=1, width=6, height=5)
     for code in (2, 3, 4):
         oriented = emit(catalog.orientation, windowed, orientation=code)
         np.testing.assert_array_equal(
-            oriented.view(**_PAST_THE_WINDOW).realize(),
+            oriented.window(**_PAST_THE_WINDOW).realize(),
             _tiff_orientation_numpy(samples[0:7, 1:9], code),
             err_msg=f"{code}",
         )
@@ -327,13 +327,13 @@ def test_engine_orientation_span_sandwich(monkeypatch):
 
 def test_crop_emit_rejects_window_outside_canvas():
     x = Array(np.zeros((4, 4), dtype=np.float32))
-    t = x.view(left=1, top=1, width=2, height=2)
-    assert t._node is not None and t._node.op is Op.view
+    t = x.window(left=1, top=1, width=2, height=2)
+    assert t._node is not None and t._node.op is Op.window
     assert t.meta.height == 2 and t.meta.width == 2
     with pytest.raises(ValueError, match="outside the readable rect"):
-        x.view(left=1, top=1, width=4, height=2)
+        x.window(left=1, top=1, width=4, height=2)
     with pytest.raises(ValueError, match="outside the readable rect"):
-        x.view(left=-2, top=-1, width=3, height=3)
+        x.window(left=-2, top=-1, width=3, height=3)
     with pytest.raises(ValueError, match="outside the readable rect"):
         x.crop(left=4, top=0, width=2, height=2)
     with pytest.raises(ValueError, match="outside the readable rect"):
@@ -357,13 +357,13 @@ def test_span_crop_span_one_execute_graph(monkeypatch):
         [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 9.0]], dtype=np.float32
     )
     x = Array(inp) - 1.0
-    x = x.view(left=1, top=1, width=2, height=2)
+    x = x.window(left=1, top=1, width=2, height=2)
     x = x * 2.0
     out = x.realize()
 
     assert len(calls) == 1
     ops = [n["op"] for n in calls[0]["nodes"]]
-    assert ops == ["subtract", "view", "multiply"]
+    assert ops == ["subtract", "window", "multiply"]
     np.testing.assert_allclose(out, [[8.0, 10.0], [14.0, 16.0]])
 
 
@@ -386,15 +386,15 @@ def test_crop_sub_crop_sub_ramp(monkeypatch):
     inp = 10.0 * rows + cols
 
     x = Array(inp)
-    x = x.view(left=1, top=1, width=6, height=6)  # → inp[1:7, 1:7]
+    x = x.window(left=1, top=1, width=6, height=6)  # → inp[1:7, 1:7]
     x = x - 1.0
-    x = x.view(left=1, top=1, width=4, height=4)  # → inp[2:6, 2:6] after first crop
+    x = x.window(left=1, top=1, width=4, height=4)  # → inp[2:6, 2:6] after first crop
     x = x - 2.0
     out = x.realize()
 
     assert len(calls) == 1
     ops = [n["op"] for n in calls[0]["nodes"]]
-    assert ops == ["view", "subtract", "view", "subtract"]
+    assert ops == ["window", "subtract", "window", "subtract"]
 
     expected = inp[2:6, 2:6] - 3.0
     np.testing.assert_allclose(out, expected)
@@ -475,7 +475,7 @@ def test_cfa_demosaic_ea_then_crop_matches_slice():
     full = mu.cfa_demosaic(Array(cfa), cfa_pattern="RGGB").realize()
     fused = (
         mu.cfa_demosaic(Array(cfa), cfa_pattern="RGGB")
-        .view(
+        .window(
             left=3,
             top=2,
             width=11,
@@ -1056,7 +1056,7 @@ def test_ingest_strided_view_seals_array_and_base():
     sibling = parent[1:3, :]
     stepped = parent[::2, ::2]
     t = Array(stepped)
-    assert t._node is not None and t._node.op is Op.view
+    assert t._node is not None and t._node.op is Op.window
     assert not stepped.flags.writeable
     assert not parent.flags.writeable
     with pytest.raises(ValueError):
@@ -1069,13 +1069,13 @@ def test_ingest_strided_view_seals_array_and_base():
     assert sibling.flags.writeable
 
 
-def test_realized_view_walks_upstream_for_canvas_crop():
-    """A realized view's _data is the window; canvas pixels still need the graph."""
+def test_realized_window_walks_upstream_for_canvas_crop():
+    """A realized window's _data holds its pixels; canvas pixels still need the graph."""
     src = np.arange(5 * 7, dtype=np.float32).reshape(5, 7)
-    viewed = Array(src).view(left=1, top=2, width=3, height=2)
-    viewed.realize()
-    assert viewed._data is not None
-    extra = viewed.crop(left=-1, top=0, width=5, height=2)
+    windowed = Array(src).window(left=1, top=2, width=3, height=2)
+    windowed.realize()
+    assert windowed._data is not None
+    extra = windowed.crop(left=-1, top=0, width=5, height=2)
     np.testing.assert_array_equal(extra.realize(), src[2:4, 0:5])
 
 
@@ -1101,7 +1101,7 @@ def test_realized_crop_is_extra_bind(monkeypatch):
     assert len(calls) == 2
     graph = calls[1]["graph"]
     ops = [n["op"] for n in graph["nodes"]]
-    assert ops == ["view", "multiply"]
+    assert ops == ["window", "multiply"]
     # The source, the crop's cache, and the constant 2.0.
     assert sum(buf is not None for buf in calls[1]["in_binds"]) == 3
     np.testing.assert_array_equal(out, src[1:3, 1:3] * 2.0)
@@ -1270,7 +1270,7 @@ _RGB_4X6 = np.arange(4 * 6 * 3, dtype=np.uint8).reshape(4, 6, 3)
         (np.rot90(_MONO_4X6), ["orientation"]),
         (np.rot90(_MONO_4X6, 3), ["orientation"]),
         (np.rot90(_RGB_4X6), ["orientation"]),
-        (_RGB_4X6[:, :, 1].T, ["orientation", "view"]),
+        (_RGB_4X6[:, :, 1].T, ["orientation", "window"]),
         (_RGB_4X6[::2, 1:].transpose(1, 0, 2), ["orientation"]),
     ],
     ids=[
@@ -1349,12 +1349,12 @@ def test_one_row_and_one_column_transposes_are_not_transposed():
         np.testing.assert_array_equal(t.realize(), arr)
 
 
-def test_stepped_slice_installed_as_view():
+def test_stepped_slice_installed_as_window():
     parent = np.arange(16, dtype=np.float32).reshape(4, 4)
     stepped = parent[::2, ::2]
     t = Array(stepped)
     assert t._data is None
-    assert t._node is not None and t._node.op is Op.view
+    assert t._node is not None and t._node.op is Op.window
     assert np.shares_memory(t._node.inputs[0]._data, parent)
     assert t.meta.origin == (0, 0)
     assert t.meta.canvas == (0, 0, stepped.shape[1], stepped.shape[0])
@@ -1371,34 +1371,34 @@ def test_row_step_stays_a_source_buffer():
     np.testing.assert_array_equal(t.realize(), rows)
 
 
-def test_reversed_slice_installed_as_view():
+def test_reversed_slice_installed_as_window():
     parent = np.arange(20, dtype=np.float32).reshape(4, 5)
     flipped = parent[::-1, ::-1]
     t = Array(flipped)
     assert t._data is None
-    assert t._node is not None and t._node.op is Op.view
+    assert t._node is not None and t._node.op is Op.window
     assert np.shares_memory(t._node.inputs[0]._data, parent)
     np.testing.assert_array_equal(t.realize(), flipped)
 
 
-def test_channel_slice_and_pad_installed_as_view():
+def test_channel_slice_and_pad_installed_as_window():
     rgb = np.arange(4 * 6 * 4, dtype=np.uint8).reshape(4, 6, 4)
     gathered = rgb[:, :, :3]
     t = Array(gathered)
     assert t._data is None
-    assert t._node is not None and t._node.op is Op.view
+    assert t._node is not None and t._node.op is Op.window
     assert np.shares_memory(t._node.inputs[0]._data, rgb)
     np.testing.assert_array_equal(t.realize(), gathered)
 
     reversed_channels = rgb[:, :, ::-1]
     rev = Array(reversed_channels)
-    assert rev._node is not None and rev._node.op is Op.view
+    assert rev._node is not None and rev._node.op is Op.window
     assert np.shares_memory(rev._node.inputs[0]._data, rgb)
     np.testing.assert_array_equal(rev.realize(), reversed_channels)
 
     one = Array(rgb[:, :, 1])
     assert one.shape == (4, 6)
-    assert one._node is not None and one._node.op is Op.view
+    assert one._node is not None and one._node.op is Op.window
     np.testing.assert_array_equal(one.realize(), rgb[:, :, 1])
 
     kept = Array(rgb[:, :, 0:1])
@@ -1407,7 +1407,7 @@ def test_channel_slice_and_pad_installed_as_view():
 
     strided_bgr = rgb[::2, 1::2, ::-1]
     mixed = Array(strided_bgr)
-    assert mixed._node is not None and mixed._node.op is Op.view
+    assert mixed._node is not None and mixed._node.op is Op.window
     assert np.shares_memory(mixed._node.inputs[0]._data, rgb)
     np.testing.assert_array_equal(mixed.realize(), strided_bgr)
 
@@ -1417,7 +1417,7 @@ def test_channel_slice_and_pad_installed_as_view():
     assert np.shares_memory(lifted.realize(), mono)
 
 
-def test_padded_pixel_without_channel_axis_installed_as_view():
+def test_padded_pixel_without_channel_axis_installed_as_window():
     height, width = 3, 5
     raw = np.arange(height * width * 4, dtype=np.uint8)
     view = np.ndarray(
@@ -1428,7 +1428,7 @@ def test_padded_pixel_without_channel_axis_installed_as_view():
     )
     t = Array(view)
     assert t._data is None
-    assert t._node is not None and t._node.op is Op.view
+    assert t._node is not None and t._node.op is Op.window
     assert np.shares_memory(t._node.inputs[0]._data, raw)
     np.testing.assert_array_equal(t.realize(), view)
 
@@ -1477,11 +1477,11 @@ def _padded_xrgb_frame(height: int, width: int) -> tuple[np.ndarray, np.ndarray]
     ],
     ids=["rgb", "bgr", "one_channel", "column_step", "row_flip_rgb", "mixed"],
 )
-def test_padded_camera_frame_installed_as_view(key):
+def test_padded_camera_frame_installed_as_window(key):
     frame, raw = _padded_xrgb_frame(5, 7)
     view = frame[key]
     t = Array(view)
-    assert t._node is not None and t._node.op is Op.view
+    assert t._node is not None and t._node.op is Op.window
     assert np.shares_memory(t._node.inputs[0]._data, raw)
     np.testing.assert_array_equal(t.realize(), view)
 
@@ -1537,14 +1537,14 @@ def _random_axis_slice(rng: np.random.Generator, length: int) -> slice:
 
 def _ingested_pixels(array: Array) -> np.ndarray:
     """The host buffer an ingested array reads: its own, or the one under
-    its ``view`` node, which a ``reshape`` node may sit on top of."""
+    its ``window`` node, which a ``reshape`` node may sit on top of."""
     while array._node is not None:
         array = array._node.inputs[0]
     return array._data
 
 
 def test_ingest_random_views_match_numpy():
-    """Packed-parent slices ingest as a view or a bound buffer, never a wrong copy."""
+    """Packed-parent slices ingest as a window or a bound buffer, never a wrong copy."""
     rng = np.random.default_rng(20260923)
     mono = np.arange(16 * 20, dtype=np.float32).reshape(16, 20)
     rgb = np.arange(12 * 15 * 4, dtype=np.uint8).reshape(12, 15, 4)
@@ -1662,7 +1662,7 @@ def test_transposed_padded_rgb888_frame_is_not_copied():
         np.testing.assert_array_equal(t.realize(), arr)
 
 
-def test_xrgb_frame_with_odd_pitch_reads_rgb_as_view():
+def test_xrgb_frame_with_odd_pitch_reads_rgb_as_window():
     height, width, pitch = 4, 1000, 4010
     raw = (np.arange(height * pitch) % 251).astype(np.uint8)
     frame = np.ndarray(
@@ -1670,7 +1670,7 @@ def test_xrgb_frame_with_odd_pitch_reads_rgb_as_view():
     )
     rgb = frame[..., :3]
     t = Array(rgb)
-    assert _op_chain(t) == ["view"]
+    assert _op_chain(t) == ["window"]
     assert np.shares_memory(_source_buffer(t), raw)
     np.testing.assert_array_equal(t.realize(), rgb)
 
@@ -1691,7 +1691,7 @@ def test_padded_uint16_rgb_is_bound_directly():
 
 
 def _random_layout(rng: np.random.Generator) -> np.ndarray:
-    """A random slice of a layout that is sometimes a view and sometimes copied."""
+    """A random slice of a layout that is sometimes read as a window and sometimes copied."""
     dtype = rng.choice([np.uint8, np.uint16, np.float32])
     height, width, channels = (int(value) for value in rng.integers(1, 7, 3))
     key = (

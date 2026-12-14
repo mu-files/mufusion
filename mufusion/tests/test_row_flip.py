@@ -51,7 +51,7 @@ def test_row_flip_after_op_matches_numpy(upstream, flip, dtype):
     key = ROW_FLIPS[flip]
     expected = build(Array(src)).realize()[key]
     flipped = build(Array(src))[key]
-    assert flipped._node.op is Op.view and flipped._node.attrs["row_step"] < 0
+    assert flipped._node.op is Op.window and flipped._node.attrs["row_step"] < 0
     np.testing.assert_array_equal(flipped.realize(), expected)
 
 

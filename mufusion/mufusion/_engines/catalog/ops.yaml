@@ -115,7 +115,7 @@ enums:
   ramp_along:
     columns: 0
     rows: 1
-  view_mode:
+  window_mode:
     crop_oob_valid: 0
     crop_oob_invalid: 1
     crop_reset_canvas: 2
@@ -1193,14 +1193,14 @@ ops:
   # left + x * col_step, channel src_channels[c] and frame src_frames[f].
   # mode says what the window's canvas is, and whether a reader may read
   # past the window, as each attr's comment below says.
-  - name: view
+  - name: window
     id: 54
     needs_frame_index: true
     inputs:
       - channels: any
     outputs:
       - channels: same
-        geometry: view
+        geometry: window
     attrs:
       - key: top
         type: i32
@@ -1215,14 +1215,14 @@ ops:
         type: i32
         count: 1
       # crop_oob_valid (the default) keeps the input's canvas, and dest may
-      # sit past the view window. crop_oob_invalid keeps the input's canvas
-      # and clips dest to the view window. crop_reset_canvas makes the view
+      # sit past the window. crop_oob_invalid keeps the input's canvas
+      # and clips dest to the window. crop_reset_canvas makes the
       # window the canvas, at origin (0, 0), and clips dest to it.
       - key: mode
         type: string
         count: 1
         optional: true
-        enum: view_mode
+        enum: window_mode
       # Dest channel i reads src_channels[i]. Omit for identity 0..C-1.
       - key: src_channels
         type: i32_array
@@ -2299,7 +2299,7 @@ ops:
   # 1 green on a red row, 2 green on a blue row, 3 blue; the DNG SDK reads
   # it the other way round), so a crop that keeps its parent's canvas
   # keeps its parent's phase. The image edge is the array's readable rect:
-  # an oob_valid view's parent, else the array itself. A neighbour past it
+  # an oob_valid window's parent, else the array itself. A neighbour past it
   # is replaced as the DNG SDK does, by the sample of the same colour in the two
   # outer rows or columns. A sample with no good neighbour keeps the
   # constant.

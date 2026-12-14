@@ -363,14 +363,14 @@ def test_every_dtype_copies_its_samples(dtype, mode):
     )
 
 
-def test_a_view_reads_its_parent_past_its_edge_and_pads_past_the_canvas():
+def test_a_window_reads_its_parent_past_its_edge_and_pads_past_the_canvas():
     parent = _image((12, 15, 3))
     window = (4, 5, 3, 4)
     top, left, rows, cols = window
     for mode in MODES:
-        view = Array(parent).view(left=left, top=top, width=cols, height=rows)
+        windowed = Array(parent).window(left=left, top=top, width=cols, height=rows)
         got = mu.resize(
-            view, (9, 13), scale=(0.4, 0.5), interpolation="nearest", mode=mode
+            windowed, (9, 13), scale=(0.4, 0.5), interpolation="nearest", mode=mode
         ).realize()
         expected = _reference(parent, (9, 13), (0.4, 0.5), mode, window=window)
         np.testing.assert_array_equal(got, expected, err_msg=mode)
@@ -487,14 +487,14 @@ def test_bilinear_of_channels_first():
     _assert_bilinear_close(got, expected)
 
 
-def test_bilinear_of_a_view_reads_its_parent_past_its_edge():
+def test_bilinear_of_a_window_reads_its_parent_past_its_edge():
     parent = _image((12, 15, 3))
     window = (4, 5, 3, 4)
     top, left, rows, cols = window
     for mode in MODES:
-        view = Array(parent).view(left=left, top=top, width=cols, height=rows)
+        windowed = Array(parent).window(left=left, top=top, width=cols, height=rows)
         got = mu.resize(
-            view, (9, 13), scale=(2.5, 0.5), interpolation="bilinear", mode=mode
+            windowed, (9, 13), scale=(2.5, 0.5), interpolation="bilinear", mode=mode
         ).realize()
         expected = _bilinear_reference(parent, (9, 13), (2.5, 0.5), mode, window=window)
         _assert_bilinear_close(got, expected)
@@ -587,7 +587,7 @@ def test_area_of_channels_first():
         ("auto", (9, 3), (1.5, 0.4)),
     ],
 )
-def test_area_of_a_view_reads_its_parent_past_its_edge(interpolation, size, scale):
+def test_area_of_a_window_reads_its_parent_past_its_edge(interpolation, size, scale):
     parent = _image((16, 18, 3))
     window = (4, 5, 6, 6)
     top, left, rows, cols = window
@@ -595,9 +595,9 @@ def test_area_of_a_view_reads_its_parent_past_its_edge(interpolation, size, scal
         AREA if interpolation == "area" else _auto_filters((rows, cols), size, scale)
     )
     for mode in MODES:
-        view = Array(parent).view(left=left, top=top, width=cols, height=rows)
+        windowed = Array(parent).window(left=left, top=top, width=cols, height=rows)
         got = mu.resize(
-            view, size, scale=scale, interpolation=interpolation, mode=mode
+            windowed, size, scale=scale, interpolation=interpolation, mode=mode
         ).realize()
         expected = _filtered_reference(
             parent, size, filters, scale, mode, window=window

@@ -1,6 +1,6 @@
 """mu.Array's methods and protocols match ndarray's: rot90, flip, fliplr,
-flipud, transpose, reshape and the other moves of axes, astype, and
-truth, len, size, in, hash and iteration."""
+flipud, transpose, reshape and the other moves of axes, astype, view,
+and truth, len, size, in, hash and iteration."""
 
 from __future__ import annotations
 
@@ -119,11 +119,11 @@ def test_rot90_then_fliplr_matches_numpy(src):
     )
 
 
-def test_flips_and_rot180_are_views():
+def test_flips_and_rot180_are_windows():
     src = Array(_mono())
-    assert fliplr(src)._node is not None and fliplr(src)._node.op is Op.view
-    assert flipud(src)._node is not None and flipud(src)._node.op is Op.view
-    assert rot90(src, 2)._node is not None and rot90(src, 2)._node.op is Op.view
+    assert fliplr(src)._node is not None and fliplr(src)._node.op is Op.window
+    assert flipud(src)._node is not None and flipud(src)._node.op is Op.window
+    assert rot90(src, 2)._node is not None and rot90(src, 2)._node.op is Op.window
     quarter = rot90(src, 1)
     assert quarter._node is not None and quarter._node.op is Op.orientation
     assert rot90(src, 3)._node is not None and rot90(src, 3)._node.op is Op.orientation
@@ -131,17 +131,17 @@ def test_flips_and_rot180_are_views():
 
 def test_flipud_keeps_parent_canvas_reachable():
     src = _mono()
-    windowed = Array(src).view(left=1, top=1, width=4, height=3)
+    windowed = Array(src).window(left=1, top=1, width=4, height=3)
     flipped = flipud(windowed)
-    extra = flipped.view(left=0, top=-1, width=4, height=4)
+    extra = flipped.window(left=0, top=-1, width=4, height=4)
     np.testing.assert_array_equal(extra.realize(), src[4:0:-1, 1:5])
 
 
 def test_fliplr_keeps_parent_canvas_reachable():
     src = _mono()
-    windowed = Array(src).view(left=1, top=1, width=4, height=3)
+    windowed = Array(src).window(left=1, top=1, width=4, height=3)
     flipped = fliplr(windowed)
-    extra = flipped.view(left=-1, top=0, width=5, height=3)
+    extra = flipped.window(left=-1, top=0, width=5, height=3)
     np.testing.assert_array_equal(extra.realize(), src[1:4, 5:0:-1])
 
 
@@ -164,7 +164,7 @@ def test_flipud_fuses_as_span_not_orientation(monkeypatch):
     assert [n["op"] for n in wire_graph(calls[0])["nodes"]] == [
         "subtract",
         "multiply",
-        "view",
+        "window",
     ]
     np.testing.assert_array_equal(out, np.flipud((src - 1.0) * 2.0))
 
@@ -524,6 +524,20 @@ def test_reshape_matches_numpy():
         np.testing.assert_array_equal(got.realize(), want)
 
 
+def test_a_reshape_of_a_column_crop_is_read_only():
+    """A column crop's pixels are not contiguous, so its reshape copies
+    them on the host. The copy is read-only, as every buffer an Array
+    reads is, so a write to its pixels raises and the Array keeps its
+    values."""
+    src = np.arange(24, dtype=np.float32).reshape(4, 6)
+    got = mu.Array(src[:, 1:5]).reshape(-1)
+    assert got._node is None and not np.shares_memory(got._data, src)
+    pixels = got.realize()
+    with pytest.raises(ValueError, match="read-only"):
+        pixels[0] = 99
+    np.testing.assert_array_equal((got + 0).realize(), src[:, 1:5].reshape(-1))
+
+
 def test_reshape_rejects_what_numpy_rejects():
     import mufusion as mu
 
@@ -879,3 +893,115 @@ def test_astype_same_dtype_is_identity():
 def test_convert_type_same_dtype_no_attrs_is_identity():
     t = Array(_mono())
     assert t.convert_type("float32") is t
+
+
+def _viewed(lib, x, flip, *args, **kwargs):
+    """``x.view(*args, **kwargs)``, of ``x`` with its columns reversed
+    when ``flip`` is true, so that ``x`` is computed in mu."""
+    if flip:
+        x = x[:, ::-1]
+    return x.view(*args, **kwargs)
+
+
+@pytest.mark.parametrize("flip", [False, True], ids=["source", "computed"])
+@pytest.mark.parametrize("own_dtype", [False, True], ids=["no dtype", "own dtype"])
+@pytest.mark.parametrize("dtype", _DTYPES, ids=lambda dtype: np.dtype(dtype).name)
+def test_view_as_its_own_dtype_matches_numpy(dtype, own_dtype, flip):
+    src = _cast_values(dtype)
+    args = (np.dtype(dtype),) if own_dtype else ()
+    x = mu.Array(src)
+    got = _viewed(mu, x, flip, *args)
+    want = _viewed(np, src, flip, *args)
+    assert got is not x
+    assert (got.dtype, got.shape) == (want.dtype, want.shape)
+    np.testing.assert_array_equal(got.realize(), want)
+
+
+def _bool_bytes():
+    """Bytes of 0 and 1, and of other values, which NumPy's view keeps."""
+    return np.array([[0, 1, 2, 255, 128]], np.uint8)
+
+
+@pytest.mark.parametrize("flip", [False, True], ids=["source", "computed"])
+def test_a_bool_array_viewed_as_uint8_keeps_every_byte(flip):
+    src = _bool_bytes().view(np.bool_)
+    got = _viewed(mu, mu.Array(src), flip, np.uint8)
+    want = _viewed(np, src, flip, np.uint8)
+    assert (got.dtype, got.shape) == (want.dtype, want.shape)
+    if not flip:
+        assert got._node is None and np.shares_memory(got._data, src)
+    np.testing.assert_array_equal(got.realize(), want)
+
+
+def test_a_uint8_source_viewed_as_bool_shares_every_byte():
+    src = _bool_bytes()
+    got = _viewed(mu, mu.Array(src), False, np.bool_)
+    want = _viewed(np, src, False, np.bool_)
+    assert (got.dtype, got.shape) == (want.dtype, want.shape)
+    assert got._node is None and np.shares_memory(got._data, src)
+    np.testing.assert_array_equal(got.realize().view(np.uint8), want.view(np.uint8))
+
+
+def test_a_computed_uint8_array_viewed_as_bool_raises_not_implemented():
+    src = _bool_bytes()
+    _viewed(np, src, True, np.bool_)
+    with pytest.raises(NotImplementedError, match="astype"):
+        _viewed(mu, mu.Array(src), True, np.bool_)
+
+
+@pytest.mark.parametrize(
+    "args, kwargs, error",
+    [
+        (("foo",), {}, TypeError),
+        ((np.uint16,), {}, ValueError),
+        ((None,), {}, ValueError),
+        ((), {"type": None}, ValueError),
+        ((), {"type": int}, ValueError),
+        ((np.s_[1:3],), {}, TypeError),
+        ((), {"left": 1}, TypeError),
+    ],
+    ids=[
+        "not a dtype",
+        "a size that does not divide the last axis",
+        "None, which is float64",
+        "type None",
+        "a type that is not an ndarray",
+        "a slice",
+        "a window keyword",
+    ],
+)
+def test_view_rejects_what_numpy_rejects(args, kwargs, error):
+    src = np.zeros((2, 5), np.uint8)
+    for lib, x in ((mu, mu.Array(src)), (np, src)):
+        with pytest.raises(error):
+            _viewed(lib, x, False, *args, **kwargs)
+
+
+@pytest.mark.parametrize(
+    "dtype, args, kwargs",
+    [
+        (np.uint16, (np.float16,), {}),
+        (np.float16, (np.uint16,), {}),
+        (np.uint8, (np.uint16,), {}),
+        (np.float32, (np.uint8,), {}),
+        (np.uint16, (np.bool_,), {}),
+        (np.uint16, (">u2",), {}),
+        (np.float32, (np.ndarray,), {}),
+        (np.float32, (), {"type": np.ndarray}),
+    ],
+    ids=[
+        "uint16 as float16",
+        "float16 as uint16",
+        "uint8 as uint16",
+        "float32 as uint8",
+        "uint16 as bool",
+        "big-endian uint16",
+        "ndarray as the dtype",
+        "ndarray as the type",
+    ],
+)
+def test_a_view_numpy_gives_and_mu_does_not_raises_not_implemented(dtype, args, kwargs):
+    src = np.zeros((2, 4), dtype)
+    _viewed(np, src, False, *args, **kwargs)
+    with pytest.raises(NotImplementedError):
+        _viewed(mu, mu.Array(src), False, *args, **kwargs)

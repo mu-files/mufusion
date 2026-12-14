@@ -473,7 +473,7 @@ def test_a_hue_to_another_dtype_is_read_modulo_a_turn(model: str) -> None:
         )
 
 
-def test_a_view_keeps_its_placement() -> None:
+def test_a_window_keeps_its_placement() -> None:
     image = mu.Array(_image("float32", (8, 10, 3)))
     window = image[2:6, 1:7]
     got = mu.convert_colormodel(window, "RGB", "YUV")

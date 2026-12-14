@@ -29,11 +29,11 @@ def _slice_span(slc: slice, length: int, name: str) -> Tuple[int, int, int]:
 
 class _EmptySelection(Exception):
     """An index selects nothing on one axis, so the result is empty.
-    ``Array.view`` catches it and returns an empty array."""
+    ``Array.window`` catches it and returns an empty array."""
 
 
 def _as_axis_int(value: Any, name: str) -> int:
-    """Require a real integer for a view keyword (bool is not an int)."""
+    """Require a real integer for a window keyword (bool is not an int)."""
     if isinstance(value, bool) or not isinstance(value, (int, np.integer)):
         raise TypeError(f"{name} must be an int, got {type(value).__name__}")
     return int(value)
@@ -298,8 +298,8 @@ def _take_spatial_indices(
 
     The index lists on the rows and the columns become one ``take`` of
     ``a``. An int becomes the slice of that one row or column, and its
-    axis is listed for the caller to squeeze after the view. Returns the
-    array to view, the new key, and the axes to squeeze.
+    axis is listed for the caller to squeeze after the window. Returns the
+    array to take the window of, the new key, and the axes to squeeze.
     """
     meta = a.meta
     spatial = range(meta.ndim) if meta.ndim < 3 else meta.spatial_axes
@@ -336,7 +336,7 @@ class _Window:
     the channel axis is identity, and ``src_frames`` when the frame axis of
     a 4-axis stack is. ``drops_channel_axis`` and ``drops_frame_axis`` are
     true when an integer index removes that axis. ``left`` and ``top`` may
-    be negative so a later view can reach back into the parent canvas.
+    be negative so a later window can reach back into the parent canvas.
     """
 
     left: int
@@ -406,21 +406,23 @@ def _window_from_rect(
     """
     rect = (left, top, width, height)
     if any(v is None for v in rect):
-        raise TypeError("view requires a slice region or left, top, width, and height")
+        raise TypeError(
+            "window requires a slice region or left, top, width, and height"
+        )
     left_i = _as_axis_int(left, "left")
     top_i = _as_axis_int(top, "top")
     width_i = _as_axis_int(width, "width")
     height_i = _as_axis_int(height, "height")
     if width_i < 1 or height_i < 1:
         raise ValueError(
-            f"view: invalid box top={top_i} left={left_i} "
+            f"window: invalid box top={top_i} left={left_i} "
             f"width={width_i} height={height_i}"
         )
     return _Window(left=left_i, top=top_i, width=width_i, height=height_i)
 
 
 def _without_dropped_axes(array: "Array", window: _Window) -> "Array":
-    """``array``, the view of ``window``, without the axes that integer
+    """``array``, the window op of ``window``, without the axes that integer
     indices in ``window`` drop. A stack that loses its frame axis is one
     ``(H, W, C)`` image; one that loses its channel axis is ``(N, H, W)``,
     a frame per index of axis 0 as in a CHW array."""

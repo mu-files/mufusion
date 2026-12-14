@@ -193,15 +193,15 @@ def test_fix_vignette_matches_reference(name, map_spacing):
 
 
 @pytest.mark.parametrize("map_spacing", _MAP_SPACINGS)
-def test_fix_vignette_after_reset_canvas_centers_on_the_view(map_spacing):
-    """A ``crop_reset_canvas`` view starts a canvas of its own, so the
-    vignette is centered in the view, as on a copy of it."""
+def test_fix_vignette_after_reset_canvas_centers_on_the_window(map_spacing):
+    """A ``crop_reset_canvas`` window starts a canvas of its own, so the
+    vignette is centered in the window, as on a copy of it."""
     src, attrs, before, _ = CASES["cropped_before"]
-    view = Array(src).view(before, mode="crop_reset_canvas")
+    window = Array(src).window(before, mode="crop_reset_canvas")
     copy = Array(np.ascontiguousarray(src[before]))
     from_copy = _mi_fix_vignette(copy, attrs, map_spacing).realize()
     np.testing.assert_array_equal(
-        _mi_fix_vignette(view, attrs, map_spacing).realize(), from_copy
+        _mi_fix_vignette(window, attrs, map_spacing).realize(), from_copy
     )
     _assert_close(from_copy, _reference(src[before], **attrs, map_spacing=map_spacing))
 

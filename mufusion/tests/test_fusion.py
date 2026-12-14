@@ -101,8 +101,16 @@ def test_a_take_of_rows_after_a_take_of_scattered_columns_is_one_node():
             "take + resize (nearest)",
         ),
         (_nearest((4, 6)), _nearest((8, 12)), "resize (nearest) + resize (nearest)"),
-        (_nearest((16, 24)), lambda image: image[::2, ::2], "resize (nearest) + view"),
-        (_nearest((16, 13)), lambda image: image[::-1, ::3], "resize (nearest) + view"),
+        (
+            _nearest((16, 24)),
+            lambda image: image[::2, ::2],
+            "resize (nearest) + window",
+        ),
+        (
+            _nearest((16, 13)),
+            lambda image: image[::-1, ::3],
+            "resize (nearest) + window",
+        ),
         # A scale whose rows all read inside the input needs no pad.
         (
             _nearest((4, 12)),
@@ -184,7 +192,7 @@ def test_a_stepped_or_flipped_slice_matches_numpy(dtype, channels, key):
     x = _image(shape, dtype)
     got, rows = _realized_with_timing_rows(_sliced(mu, mu.Array(x), key))
     np.testing.assert_array_equal(got, _sliced(np, x, key))
-    assert _ops_of(rows) == ["view"]
+    assert _ops_of(rows) == ["window"]
 
 
 def test_a_stepped_slice_with_a_channel_pick_matches_numpy():

@@ -225,10 +225,10 @@ def _reflected_canvas(
     return (x0, y0, width, height)
 
 
-def _out_meta_view(x: Any, attrs: Dict[str, Any]) -> Any:
-    """Geometry policy ``view``: H/W from attrs. Canvas stays in this array's system.
+def _out_meta_window(x: Any, attrs: Dict[str, Any]) -> Any:
+    """Geometry policy ``window``: H/W from attrs. Canvas stays in this array's system.
 
-    View attrs ``left``/``top`` are dest-relative. The sample bounding box
+    Window attrs ``left``/``top`` are dest-relative. The sample bounding box
     is checked in the shared canvas system (dest ``(0, 0)`` is ``origin``).
     ``width`` and ``height`` are sample counts. ``row_step`` and ``col_step``
     default to 1. A step of -1 keeps the parent canvas, reflected so dest
@@ -237,9 +237,9 @@ def _out_meta_view(x: Any, attrs: Dict[str, Any]) -> Any:
     ``mode`` ``crop_oob_valid`` (the default) and ``crop_oob_invalid``
     give ``origin' = origin + (top, left)``, the first sample, and the
     parent's canvas. The result's ``oob_valid`` is the parent's for
-    ``crop_oob_valid``, so a view of a NumPy slice never reads past the
+    ``crop_oob_valid``, so a window of a NumPy slice never reads past the
     slice, and false for ``crop_oob_invalid``. ``crop_reset_canvas`` sets
-    origin ``(0, 0)`` and starts a new canvas on the view rect, with
+    origin ``(0, 0)`` and starts a new canvas on the window's rect, with
     nothing past it to read. The box must sit inside the parent's
     ``readable`` rect.
     """
@@ -249,11 +249,11 @@ def _out_meta_view(x: Any, attrs: Dict[str, Any]) -> Any:
     col_step = int(attrs.get("col_step", 1))
     if width < 1 or height < 1:
         raise ValueError(
-            f"view: invalid box top={top} left={left} width={width} height={height}"
+            f"window: invalid box top={top} left={left} width={width} height={height}"
         )
     if row_step == 0 or col_step == 0:
         raise ValueError(
-            f"view: step must be non-zero, got row={row_step} col={col_step}"
+            f"window: step must be non-zero, got row={row_step} col={col_step}"
         )
     rx, ry, rw, rh = x.meta.readable
     base_row, base_col = x.meta.origin
@@ -268,7 +268,7 @@ def _out_meta_view(x: Any, attrs: Dict[str, Any]) -> Any:
         or shared_top + box_height > ry + rh
     ):
         raise ValueError(
-            f"view: box top={top} left={left} width={width} height={height} "
+            f"window: box top={top} left={left} width={width} height={height} "
             f"row_step={row_step} col_step={col_step} "
             f"is outside the readable rect {(rx, ry, rw, rh)}"
         )
@@ -301,7 +301,7 @@ def _out_meta_view(x: Any, attrs: Dict[str, Any]) -> Any:
         channels = len(src_channels)
         if any(not 0 <= int(value) < x.meta.channels for value in src_channels):
             raise IndexError(
-                f"view: src_channels {list(src_channels)} has an index out of bounds "
+                f"window: src_channels {list(src_channels)} has an index out of bounds "
                 f"for {x.meta.channels} channel(s)"
             )
     frames = x.meta.frames
@@ -310,7 +310,7 @@ def _out_meta_view(x: Any, attrs: Dict[str, Any]) -> Any:
         frames = len(src_frames)
         if any(not 0 <= int(value) < x.meta.frames for value in src_frames):
             raise IndexError(
-                f"view: src_frames {list(src_frames)} has an index out of bounds "
+                f"window: src_frames {list(src_frames)} has an index out of bounds "
                 f"for {x.meta.frames} frame(s)"
             )
     return x.meta.with_size(
@@ -444,7 +444,7 @@ def _out_meta_tile(x: Any, attrs: Dict[str, Any]) -> Any:
 def _out_meta_take(x: Any, attrs: Dict[str, Any]) -> Any:
     """Geometry policy ``take``: the rows and columns are the lengths of
     ``row_indices`` and ``col_indices``, each axis unchanged without its
-    list. The result is its own canvas at origin ``(0, 0)``, as a view
+    list. The result is its own canvas at origin ``(0, 0)``, as a window
     with a step.
     """
     sizes = {"row_indices": x.meta.height, "col_indices": x.meta.width}
@@ -653,7 +653,7 @@ def _out_meta_convert_colormodel(x: Any, attrs: Dict[str, Any]) -> Any:
 
 
 _GEOMETRY = {
-    "view": _out_meta_view,
+    "window": _out_meta_window,
     "pad": _out_meta_pad,
     "tile": _out_meta_tile,
     "take": _out_meta_take,
@@ -695,11 +695,11 @@ def infer_out_meta(
 
 
 def _orientation_flip(spec: CatalogOp, x: Any, attrs: Dict[str, Any]) -> Any:
-    """TIFF orientation 2, 3 or 4 of ``x``, as a view with negative steps.
+    """TIFF orientation 2, 3 or 4 of ``x``, as a window with negative steps.
 
-    These codes keep each row a row, so a view runs them as a span op;
+    These codes keep each row a row, so a window runs them as a span op;
     ``orientation`` is a tile op for the sake of codes 5–8, and is about
-    three times slower on the same flip. The view moves the origin to its
+    three times slower on the same flip. The window moves the origin to its
     first sample, so the result is given the meta ``orientation`` gives,
     which keeps the input's origin. The canvas relative to the origin is the
     same in both.
@@ -1029,7 +1029,7 @@ def call_op(spec: CatalogOp, x: Any, /, *more: Any, **attrs: Any) -> Any:
     """Run ``spec`` the way a catalog callable does.
 
     An op with no inputs takes a shape. TIFF orientation 1 returns ``x``.
-    Codes 2, 3 and 4 are a view with negative steps.
+    Codes 2, 3 and 4 are a window with negative steps.
     """
     if spec.n_inputs == 0:
         return _from_shape(spec, x, *more, **attrs)
