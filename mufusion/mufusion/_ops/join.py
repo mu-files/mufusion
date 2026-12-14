@@ -21,12 +21,13 @@ from .fill import _emit_fill
 
 def _placement_axis(
     entry: Any, dest_len: int, src_len: int, axis: str
-) -> Tuple[int, Optional[list[int]]]:
+) -> Tuple[int, Optional[np.ndarray]]:
     """One entry of a composite origin, as ``(start, indices)``. An int is
     the first of ``src_len`` consecutive dest indices, ``(entry, None)``.
     A 1D list, ndarray or boolean mask is the dest index of each source
-    index, as a NumPy index of an axis of ``dest_len``; a list of
-    consecutive ascending indices is returned as its start."""
+    index, as a NumPy index of an axis of ``dest_len``, and ``indices`` is
+    those dest indices as an int32 array; a list of consecutive ascending
+    indices is returned as its start."""
     if _is_int_index(entry):
         start = operator.index(entry)
         placed = range(dest_len)[start : start + src_len]
@@ -51,7 +52,7 @@ def _placement_axis(
             f"composite {axis} origin must be an int, a 1D index list or a boolean "
             f"mask, got {entry!r}"
         )
-    indices = np.arange(dest_len)[_index_array(entry)]
+    indices = np.arange(dest_len, dtype=np.int32)[_index_array(entry)]
     if indices.ndim != 1:
         raise NotImplementedError(
             f"composite {axis} index of shape {indices.shape} is not supported; "
@@ -69,7 +70,7 @@ def _placement_axis(
         )
     if len(indices) and np.array_equal(indices, indices[0] + np.arange(len(indices))):
         return int(indices[0]), None
-    return 0, [int(index) for index in indices]
+    return 0, indices
 
 
 def composite(base: ArrayLike, *placements: tuple) -> "Array":
@@ -119,15 +120,18 @@ def composite(base: ArrayLike, *placements: tuple) -> "Array":
     base = Array(base)
     base_chw = base.meta.channel_axis == 0
     sources: list[Array] = []
-    # Each table attr, as its entries end to end and the source of each
-    # entry; the engine reads the source list as the attr's ``_source``.
-    tables: dict[str, tuple[list[int], list[int]]] = {
+    # Each table attr, as its entries, each an int32 array, and the source
+    # of each entry. The entries are joined end to end into the attr, and
+    # the engine reads the source list as the attr's ``_source``. An entry
+    # stays an array, as the attr is, so that a list of 1000 indices is not
+    # made into 1000 Python ints and checked one at a time.
+    tables: dict[str, tuple[list[np.ndarray], list[int]]] = {
         key: ([], []) for key in ("by_position", "by_row_col", "dest_channels")
     }
 
-    def add_entry(key: str, entry: Sequence[int]) -> None:
+    def add_entry(key: str, entry: Sequence[int] | np.ndarray) -> None:
         table, entry_sources = tables[key]
-        table.extend(entry)
+        table.append(np.asarray(entry, dtype=np.int32))
         entry_sources.append(len(sources) - 1)
 
     for placement in placements:
@@ -176,10 +180,10 @@ def composite(base: ArrayLike, *placements: tuple) -> "Array":
             add_entry("by_position", (top, left))
         else:
             if rows is None:
-                rows = list(range(top, top + source.meta.height))
+                rows = np.arange(top, top + source.meta.height, dtype=np.int32)
             if cols is None:
-                cols = list(range(left, left + source.meta.width))
-            add_entry("by_row_col", rows + cols)
+                cols = np.arange(left, left + source.meta.width, dtype=np.int32)
+            add_entry("by_row_col", np.concatenate((rows, cols)))
         if channels:
             _values_only(channels[0], "mu.composite's channels")
             dest_channels = [operator.index(channel) for channel in channels[0]]
@@ -192,7 +196,8 @@ def composite(base: ArrayLike, *placements: tuple) -> "Array":
     attrs: dict[str, Any] = {}
     for key, (table, entry_sources) in tables.items():
         if entry_sources:
-            attrs[key], attrs[f"{key}_source"] = table, entry_sources
+            attrs[key] = np.concatenate(table)
+            attrs[f"{key}_source"] = entry_sources
     return emit(catalog.composite, base, *sources, **attrs)
 
 
