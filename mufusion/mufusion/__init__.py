@@ -153,6 +153,7 @@ from mufusion._ops.math import (
     tan,
     trunc,
 )
+from mufusion._ops.raw import cfa_normalize_raw, rgb_normalize_raw
 from mufusion._timing import PerfTimer
 
 
@@ -250,6 +251,7 @@ __all__ = [
     "broadcast_to",
     "cbrt",
     "ceil",
+    "cfa_normalize_raw",
     "clip",
     "composite",
     "concatenate",
@@ -271,6 +273,7 @@ __all__ = [
     "resize",
     "rgb_apply_hue_sat_map",
     "rgb_apply_hue_sat_val_map",
+    "rgb_normalize_raw",
     "right_shift",
     "rint",
     "rot90",
