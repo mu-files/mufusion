@@ -1025,14 +1025,33 @@ def _from_shape(
     return emit(spec, Array(_meta=x.meta.copy(dtype=result.dtype)), **attrs)
 
 
+def check_view_size(dtype: np.dtype, view_dtype: np.dtype) -> None:
+    """Raise when ``view_dtype`` has another sample size than ``dtype``.
+
+    NumPy's view as a dtype of another size changes the length of the last
+    axis, which the ``view`` op does not do.
+    """
+    if view_dtype.itemsize != dtype.itemsize:
+        raise NotImplementedError(
+            f"view of a {dtype} array as {view_dtype} is not supported: a dtype "
+            "of another size changes the length of the last axis, which mu's "
+            "view does not do; x.realize().view(dtype) gives NumPy's result"
+        )
+
+
 def call_op(spec: CatalogOp, x: Any, /, *more: Any, **attrs: Any) -> Any:
     """Run ``spec`` the way a catalog callable does.
 
     An op with no inputs takes a shape. TIFF orientation 1 returns ``x``.
-    Codes 2, 3 and 4 are a window with negative steps.
+    Codes 2, 3 and 4 are a window with negative steps. A ``view`` as a
+    dtype of another size raises ``NotImplementedError``.
     """
     if spec.n_inputs == 0:
         return _from_shape(spec, x, *more, **attrs)
+    if spec.meta.op is Op.view:
+        result = emit(spec, x, *more, **attrs)
+        check_view_size(x.dtype, result.dtype)
+        return result
     if spec.meta.op is Op.orientation:
         code = int(attrs.get("orientation", 0))
         # TIFF orientation 1 is identity; skip the node.

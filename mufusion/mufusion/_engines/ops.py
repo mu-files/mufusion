@@ -84,6 +84,7 @@ class Op(IntEnum):
     lut = 66
     convert_dtype = 67
     cast_dtype = 68
+    view = 89
     mono_lut = 69
     rgb_transform = 70
     cfa_normalize_raw = 72
@@ -2194,6 +2195,31 @@ NaN and inf, is true. A bool sample becomes 0 or 1 in the destination
 dtype.""",
 )
 
+view = CatalogOp(
+    meta=OpMeta(op=Op.view, requires_2d=False, is_cfa=False, is_3chan=False),
+    in_channels=(None,),
+    n_inputs=1,
+    variable_input=False,
+    attr_specs=tuple(
+        json.loads(r"""[
+  {
+    "count": 1,
+    "key": "dtype",
+    "type": "string"
+  }
+]""")
+    ),
+    dtype="attr:dtype",
+    channels="same",
+    geometry=None,
+    doc="""\
+NumPy's view as another dtype of the same size (type punning): each
+sample's bytes, read as dtype, in the machine's byte order, with no
+change to the bytes. dtype has the input's sample size, and the shape
+stays. A byte that is neither 0 nor 1 read as bool stays in the bool
+sample, and what another op gives for such a sample is not specified.""",
+)
+
 mono_lut = CatalogOp(
     meta=OpMeta(op=Op.mono_lut, requires_2d=False, is_cfa=False, is_3chan=False),
     in_channels=(1,),
@@ -3074,6 +3100,7 @@ OPS_BY_OP = {
     Op.lut: lut,
     Op.convert_dtype: convert_dtype,
     Op.cast_dtype: cast_dtype,
+    Op.view: view,
     Op.mono_lut: mono_lut,
     Op.rgb_transform: rgb_transform,
     Op.cfa_normalize_raw: cfa_normalize_raw,
@@ -3168,6 +3195,7 @@ __all__ = [
     "tile",
     "transpose",
     "trunc",
+    "view",
     "warp_rectilinear",
     "window",
 ]

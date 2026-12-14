@@ -1759,6 +1759,24 @@ ops:
         type: string
         count: 1
 
+  # NumPy's view as another dtype of the same size (type punning): each
+  # sample's bytes, read as dtype, in the machine's byte order, with no
+  # change to the bytes. dtype has the input's sample size, and the shape
+  # stays. A byte that is neither 0 nor 1 read as bool stays in the bool
+  # sample, and what another op gives for such a sample is not specified.
+  - name: view
+    id: 89
+    inputs:
+      - channels: any
+    outputs:
+      - channels: same
+        dtype:
+          from_attr: dtype
+    attrs:
+      - key: dtype
+        type: string
+        count: 1
+
   # lut on one channel, from x's dtype to dest_dtype: x is scaled to
   # [0, 1] by its range (src_bits) and the entry read to dest_dtype's
   # range (dst_bits). A NaN sample reads lut[0], as 0 does.

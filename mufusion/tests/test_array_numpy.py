@@ -917,36 +917,51 @@ def test_view_as_its_own_dtype_matches_numpy(dtype, own_dtype, flip):
     np.testing.assert_array_equal(got.realize(), want)
 
 
-def _bool_bytes():
-    """Bytes of 0 and 1, and of other values, which NumPy's view keeps."""
-    return np.array([[0, 1, 2, 255, 128]], np.uint8)
+def _same_size_source(dtype):
+    """Samples of ``dtype`` whose bytes NumPy's view keeps: bool bytes that
+    are neither 0 nor 1, and float16 NaNs of other payloads and signs,
+    infinities and both zeros."""
+    if np.dtype(dtype).itemsize == 1:
+        bits = np.array([[0, 1, 2, 255, 128], [7, 64, 127, 254, 3]], np.uint8)
+    else:
+        bits = np.array(
+            [
+                [0x0000, 0x8000, 0x7C00, 0xFC00, 0x7E00],
+                [0x7C01, 0xFE01, 0x3C00, 0xFFFF, 0x1234],
+            ],
+            np.uint16,
+        )
+    return bits.view(dtype)
+
+
+def _bits(samples):
+    """``samples`` read as the unsigned integers of their size, which every
+    layout of an ndarray can be read as, so that NaNs compare by their
+    bits."""
+    return samples.view(f"u{samples.dtype.itemsize}")
 
 
 @pytest.mark.parametrize("flip", [False, True], ids=["source", "computed"])
-def test_a_bool_array_viewed_as_uint8_keeps_every_byte(flip):
-    src = _bool_bytes().view(np.bool_)
-    got = _viewed(mu, mu.Array(src), flip, np.uint8)
-    want = _viewed(np, src, flip, np.uint8)
+@pytest.mark.parametrize(
+    "dtype, view_dtype",
+    [
+        (np.bool_, np.uint8),
+        (np.uint8, np.bool_),
+        (np.uint16, np.float16),
+        (np.float16, np.uint16),
+    ],
+    ids=lambda dtype: np.dtype(dtype).name,
+)
+def test_a_view_as_a_dtype_of_the_same_size_keeps_every_byte(dtype, view_dtype, flip):
+    src = _same_size_source(dtype)
+    got = _viewed(mu, mu.Array(src), flip, view_dtype)
+    want = _viewed(np, src, flip, view_dtype)
     assert (got.dtype, got.shape) == (want.dtype, want.shape)
-    if not flip:
+    if flip:
+        assert got._node.op is Op.view
+    else:
         assert got._node is None and np.shares_memory(got._data, src)
-    np.testing.assert_array_equal(got.realize(), want)
-
-
-def test_a_uint8_source_viewed_as_bool_shares_every_byte():
-    src = _bool_bytes()
-    got = _viewed(mu, mu.Array(src), False, np.bool_)
-    want = _viewed(np, src, False, np.bool_)
-    assert (got.dtype, got.shape) == (want.dtype, want.shape)
-    assert got._node is None and np.shares_memory(got._data, src)
-    np.testing.assert_array_equal(got.realize().view(np.uint8), want.view(np.uint8))
-
-
-def test_a_computed_uint8_array_viewed_as_bool_raises_not_implemented():
-    src = _bool_bytes()
-    _viewed(np, src, True, np.bool_)
-    with pytest.raises(NotImplementedError, match="astype"):
-        _viewed(mu, mu.Array(src), True, np.bool_)
+    np.testing.assert_array_equal(_bits(got.realize()), _bits(want))
 
 
 @pytest.mark.parametrize(
@@ -977,24 +992,66 @@ def test_view_rejects_what_numpy_rejects(args, kwargs, error):
             _viewed(lib, x, False, *args, **kwargs)
 
 
+def _viewed_rows(lib, x, flip, dtype):
+    """``x.view(dtype)``, of ``x`` with its rows reversed when ``flip`` is
+    true, so that ``x`` is computed in mu while its last axis stays
+    contiguous in NumPy, as NumPy's view of another size needs."""
+    if flip:
+        x = x[::-1]
+    return x.view(dtype)
+
+
+@pytest.mark.parametrize("flip", [False, True], ids=["source", "computed"])
+@pytest.mark.parametrize(
+    "dtype, view_dtype",
+    [
+        (np.uint8, np.uint16),
+        (np.uint16, np.uint8),
+        (np.float32, np.uint8),
+        (np.uint16, np.bool_),
+        (np.bool_, np.uint16),
+        (np.float32, np.float16),
+        (np.float16, np.float32),
+    ],
+    ids=lambda dtype: np.dtype(dtype).name,
+)
+def test_a_view_as_a_dtype_of_another_size_raises_not_implemented(
+    dtype, view_dtype, flip
+):
+    # A dtype of another size changes the length of the last axis, as
+    # (2, 4) uint8 read as uint16 is (2, 2), which mu does not do yet.
+    src = np.zeros((2, 4), dtype)
+    _viewed_rows(np, src, flip, view_dtype)
+    with pytest.raises(NotImplementedError, match="another size"):
+        _viewed_rows(mu, mu.Array(src), flip, view_dtype)
+
+
+def test_the_view_op_as_a_dtype_of_another_size_raises_not_implemented():
+    x = mu.Array(np.zeros((2, 4), np.float32))
+    with pytest.raises(NotImplementedError, match="another size"):
+        mu.view(x, dtype="uint8")
+
+
+def test_the_view_op_rejects_the_attrs_of_the_window():
+    # mu.view was the window until it took NumPy's meaning, so an old call
+    # raises rather than read the window's attrs as something else.
+    x = mu.Array(np.zeros((4, 6), np.float32))
+    with pytest.raises(ValueError, match="unknown attrs"):
+        mu.view(x, left=1, top=1, width=2, height=2)
+
+
 @pytest.mark.parametrize(
     "dtype, args, kwargs",
     [
-        (np.uint16, (np.float16,), {}),
-        (np.float16, (np.uint16,), {}),
-        (np.uint8, (np.uint16,), {}),
-        (np.float32, (np.uint8,), {}),
-        (np.uint16, (np.bool_,), {}),
+        (np.uint16, (np.int16,), {}),
+        (np.float32, (np.uint32,), {}),
         (np.uint16, (">u2",), {}),
         (np.float32, (np.ndarray,), {}),
         (np.float32, (), {"type": np.ndarray}),
     ],
     ids=[
-        "uint16 as float16",
-        "float16 as uint16",
-        "uint8 as uint16",
-        "float32 as uint8",
-        "uint16 as bool",
+        "uint16 as int16",
+        "float32 as uint32",
         "big-endian uint16",
         "ndarray as the dtype",
         "ndarray as the type",

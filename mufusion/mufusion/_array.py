@@ -14,10 +14,12 @@ from numpy.lib.stride_tricks import as_strided
 from numpy.typing import DTypeLike
 
 from ._engines import ops as catalog
-from ._engines.build import OpNode
+from ._engines.build import OpNode, check_view_size
 from ._engines.ops import CatalogOp, Op
 from ._locks import lock_buffer
 from ._meta import (
+    _SUPPORTED_DTYPE_NAMES,
+    SUPPORTED_DTYPES,
     ArrayMeta,
     _seal_ndarray,
     meta_from_array,
@@ -1142,17 +1144,20 @@ class Array:
         """NumPy's ``view``: this array's samples, read as ``dtype``.
 
         ``x.view()`` and ``x.view(x.dtype)`` give a new handle to the same
-        samples. A bool array read as ``uint8`` keeps every byte, as in
-        NumPy, and so does a ``uint8`` array read as ``bool`` where the
-        array has its pixels, as a source array does: the bool shares
-        them. What an operation gives for a bool byte other than 0 or 1 is
-        not specified. A computed ``uint8`` array read as ``bool``, another
-        ``dtype``, and a ``type`` such as ``np.ndarray``, raise
+        samples. A ``dtype`` of the same size, ``uint8`` for a bool array or
+        ``float16`` for a ``uint16`` one and the reverse, keeps every byte,
+        as in NumPy. Where the array has its pixels, as a source array
+        does, the view shares them. What an operation gives for a bool byte
+        other than 0 or 1 is not specified. A ``dtype`` of another size, which changes
+        the length of the last axis, a dtype ``mu.Array`` does not hold,
+        and a ``type`` such as ``np.ndarray`` raise
         ``NotImplementedError``; ``x.realize().view(...)`` gives NumPy's
         result. An argument NumPy rejects raises NumPy's error.
 
         The window of a rect or a slice is ``window``.
         """
+        import mufusion as mu
+
         given = {}
         if dtype is not _MISSING:
             given["dtype"] = dtype
@@ -1170,31 +1175,19 @@ class Array:
             )
         if result.dtype == self.dtype:
             return _with_meta(self, self._meta)
-        bool_and_uint8 = {np.dtype(np.bool_), np.dtype(np.uint8)}
-        if self._data is not None and {self.dtype, result.dtype} == bool_and_uint8:
-            return _host_array(
-                self.meta.copy(dtype=result.dtype),
-                self._data.view(result.dtype),
-                self._locks,
-            )
-        if _is_bool(self.dtype) and result.dtype == np.dtype(np.uint8):
-            # Temporary: a bitcast node replaces this once the engine has
-            # one. Until then the bytes are kept only because cast_dtype
-            # copies each bool byte, which test_array_numpy.py's
-            # test_a_bool_array_viewed_as_uint8_keeps_every_byte checks.
-            return self.astype(np.uint8)
-        if self.dtype == np.dtype(np.uint8) and _is_bool(result.dtype):
+        check_view_size(self.dtype, result.dtype)
+        if result.dtype not in SUPPORTED_DTYPES:
             raise NotImplementedError(
-                "view of a computed uint8 array as bool is not supported: the "
-                "engine has no op that reads an array's bytes as another dtype; "
-                "x.astype(bool) gives the same bools where each byte is 0 or 1"
+                f"view of a {self.dtype} array as {result.dtype} is not supported: "
+                f"mu.Array holds {_SUPPORTED_DTYPE_NAMES}, in the machine's byte "
+                "order; x.realize().view(dtype) gives NumPy's result"
             )
-        raise NotImplementedError(
-            f"view of a {self.dtype} array as {result.dtype} is not supported: "
-            "mu.Array.view reads an array as its own dtype, bool as uint8, or "
-            "a uint8 source array as bool; x.realize().view(dtype) gives "
-            "NumPy's result"
-        )
+        dest = supported_dtype(result.dtype)
+        if self._data is not None:
+            return _host_array(
+                self.meta.copy(dtype=dest), self._data.view(dest), self._locks
+            )
+        return mu.view(self, dtype=dest.name)
 
     def convert_type(
         self,
