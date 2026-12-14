@@ -45,13 +45,10 @@ test = [
 Homepage = "https://github.com/mu-files/mufusion"
 Repository = "https://github.com/mu-files/mufusion"
 
-[tool.setuptools]
-packages = [
-    "mufusion",
-    "mufusion._engines",
-    "mufusion._engines.tools",
-    "mufusion._engines.core",
-]
+[tool.setuptools.packages.find]
+# Every folder under mufusion/ that holds an __init__.py goes into the wheel,
+# so a new subpackage needs no entry here. tests/ is not under mufusion/.
+include = ["mufusion", "mufusion.*"]
 # The host-only CoreEngine binary and ops.yaml are in setup.py package_data.
 # Do not add [tool.setuptools.package-data] here: that table replaces the
 # setup.py dict, so a "_binaries/*" glob ships every arch (delvewheel
