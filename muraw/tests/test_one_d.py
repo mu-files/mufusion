@@ -9,7 +9,7 @@ import mufusion as mu
 from mufusion import Array, fliplr, flipud, rot90
 from mufusion._engines.build import call_op
 from mufusion._engines.ops import OPS_BY_OP
-from muraw.raw_render import _demosaic_vng_rcd_opencv
+from muraw.raw_render import _demosaic_vng_rcd
 
 V = np.arange(8, dtype=np.float32)
 
@@ -168,9 +168,9 @@ def test_requires_2d_catalog_ops_raise(engine_op):
         call_op(engine_op, *[Array(V)] * engine_op.n_inputs)
 
 
-def test_demosaic_vng_rcd_opencv_rejects_1d():
+def test_demosaic_vng_rcd_rejects_1d():
     with pytest.raises(ValueError, match="expected 2D CFA"):
-        _demosaic_vng_rcd_opencv(V, "RGGB")
+        _demosaic_vng_rcd(V, "RGGB")
 
 
 def test_rgb_ops_reject_1d_by_channel_count():

@@ -68,7 +68,6 @@ class DemosaicAlgorithm(StrEnum):
     RCD = "RCD"
     EA = "EA"
     EA_FAST = "EA_FAST"
-    OPENCV_EA = "OPENCV_EA"
     BILINEAR = "BILINEAR"
 
     @classmethod
@@ -87,7 +86,6 @@ def available_demosaic_algorithms() -> list[DemosaicAlgorithm]:
         DemosaicAlgorithm.BILINEAR,
         DemosaicAlgorithm.EA,
         DemosaicAlgorithm.EA_FAST,
-        DemosaicAlgorithm.OPENCV_EA,
     ]
     if importlib.util.find_spec("muraw_demosaic") is not None:
         algorithms.append(DemosaicAlgorithm.VNG)
@@ -386,25 +384,23 @@ def compute_xmp_crop_bounds(
     return top, left, bottom, right
 
 
-def _demosaic_vng_rcd_opencv(
+def _demosaic_vng_rcd(
     cfa: mu.ArrayLike,
     cfa_pattern: str,
     algorithm: str = "VNG",
 ) -> np.ndarray:
-    """Demosaic a CFA with ``VNG``, ``RCD`` or ``OPENCV_EA``.
+    """Demosaic a CFA with ``VNG`` or ``RCD``, from the muraw-demosaic package.
 
-    ``VNG`` needs uint16 input and ``RCD`` float32; ``OPENCV_EA`` needs uint8
-    or uint16. The caller (``demosaic``) converts to them.
-    For ``BILINEAR``, ``EA`` and ``EA_FAST`` use the engine op
-    ``mu.cfa_demosaic``. ``OPENCV_EA`` stays here for quality comparison
-    against the engine's EA.
+    ``VNG`` needs uint16 input and ``RCD`` float32. The caller
+    (``demosaic``) converts to them. For ``BILINEAR``, ``EA`` and
+    ``EA_FAST`` use the engine op ``mu.cfa_demosaic``.
 
     ``cfa_pattern`` is at the first sample of ``cfa``'s canvas, as for
     ``mu.cfa_demosaic``.
     """
     if algorithm in ("BILINEAR", "EA", "EA_FAST"):
         raise ValueError(
-            f"_demosaic_vng_rcd_opencv does not run {algorithm}; "
+            f"_demosaic_vng_rcd does not run {algorithm}; "
             f"use mu.cfa_demosaic(algorithm={algorithm.lower()!r})"
         )
 
@@ -423,9 +419,7 @@ def _demosaic_vng_rcd_opencv(
     if arr.ndim == 3 and arr.shape[2] == 1:
         arr = arr[:, :, 0]
     if arr.ndim != 2:
-        raise ValueError(
-            f"_demosaic_vng_rcd_opencv: expected 2D CFA, got shape {arr.shape}"
-        )
+        raise ValueError(f"_demosaic_vng_rcd: expected 2D CFA, got shape {arr.shape}")
 
     if algorithm == "RCD":
         try:
@@ -435,8 +429,7 @@ def _demosaic_vng_rcd_opencv(
                 "RCD demosaicing is not available. RCD is GPL-licensed and is "
                 "built only by the muraw-demosaic package, from source, after it "
                 "is enabled; see muraw-demosaic/README.md in the mufusion "
-                "repository. Or use another algorithm (BILINEAR, EA, EA_FAST, "
-                "OPENCV_EA)."
+                "repository. Or use another algorithm (BILINEAR, EA or EA_FAST)."
             ) from e
         if arr.dtype != np.float32:
             raise ValueError(f"RCD kernel requires float32 CFA, got {arr.dtype}")
@@ -451,8 +444,7 @@ def _demosaic_vng_rcd_opencv(
             raise ImportError(
                 "VNG demosaicing needs the muraw-demosaic package, which is built "
                 "from source; see muraw-demosaic/README.md in the mufusion "
-                "repository. Or use another algorithm (BILINEAR, EA, EA_FAST, "
-                "OPENCV_EA)."
+                "repository. Or use another algorithm (BILINEAR, EA or EA_FAST)."
             ) from e
 
         if arr.dtype != np.uint16:
@@ -461,27 +453,10 @@ def _demosaic_vng_rcd_opencv(
         out = _vng.vng_demosaic(arr, cfa_pattern)
         demosaic_step.close()
 
-    elif algorithm == "OPENCV_EA":
-        bayer_map_bgr = {
-            "RGGB": cv2.COLOR_BAYER_BG2RGB_EA,
-            "BGGR": cv2.COLOR_BAYER_RG2RGB_EA,
-            "GRBG": cv2.COLOR_BAYER_GB2RGB_EA,
-            "GBRG": cv2.COLOR_BAYER_GR2RGB_EA,
-        }
-        if arr.dtype not in (np.uint8, np.uint16):
-            raise ValueError(
-                f"OPENCV_EA kernel requires uint8/uint16 CFA, got {arr.dtype}"
-            )
-        if cfa_pattern not in bayer_map_bgr:
-            raise ValueError(f"Unsupported CFA pattern for OPENCV_EA: {cfa_pattern}")
-        demosaic_step = mu.PerfTimer.step("opencv_ea_demosaic")
-        out = cv2.demosaicing(arr, bayer_map_bgr[cfa_pattern])
-        demosaic_step.close()
-
     else:
         raise ValueError(
-            f"_demosaic_vng_rcd_opencv: unknown algorithm {algorithm!r}; "
-            "expected one of ['VNG', 'RCD', 'OPENCV_EA']"
+            f"_demosaic_vng_rcd: unknown algorithm {algorithm!r}; "
+            "expected one of ['VNG', 'RCD']"
         )
 
     return out
@@ -506,8 +481,7 @@ def demosaic(
             the first sample of ``image_data``'s canvas, so a slice keeps
             its parent's pattern
         algorithm: Demosaic algorithm selector (``EA`` is Hamilton–Adams;
-            ``EA_FAST`` is the single-pass axis-pick path;
-            ``OPENCV_EA`` is OpenCV's edge-aware demosaic, kept for quality comparison)
+            ``EA_FAST`` is the single-pass axis-pick path)
         clip_max: Optional max value to clip output to (e.g., 1.0 for float32)
         dst_dtype: Optional destination dtype. If None, matches input dtype.
 
@@ -553,15 +527,10 @@ def demosaic(
         work = t.convert_type("float32")
     elif algorithm == DemosaicAlgorithm.VNG:
         work = t.convert_type("uint16")
-    elif algorithm == DemosaicAlgorithm.OPENCV_EA:
-        if t.meta.dtype in ("uint8", "uint16"):
-            work = t
-        else:
-            work = t.convert_type("uint16")
     else:
         raise ValueError(f"Unsupported demosaic algorithm: {algorithm}")
 
-    rgb = mu.Array(_demosaic_vng_rcd_opencv(work, cfa_pattern, algorithm.name))
+    rgb = mu.Array(_demosaic_vng_rcd(work, cfa_pattern, algorithm.name))
     return rgb.convert_type(out_dtype, clip_max=clip_max)
 
 

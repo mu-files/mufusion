@@ -2,7 +2,7 @@
 
 The `VNG` and `RCD` demosaic algorithms of [muraw](../muraw), as C
 extensions that you build from source. muraw runs every other algorithm
-(`BILINEAR`, `EA`, `EA_FAST`, `OPENCV_EA`) without this package, and its
+(`BILINEAR`, `EA`, `EA_FAST`) without this package, and its
 defaults are among those. Install this package only to use `VNG` or `RCD`.
 
 It is not published on PyPI. Install it from a checkout of the repository,

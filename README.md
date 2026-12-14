@@ -50,9 +50,9 @@ The repository contains these projects:
 
 ### RAW rendering (`muraw`)
 
-- **Demosaicing**: `BILINEAR`, `EA`, `EA_FAST`, and `OPENCV_EA`, plus
-  `VNG` and `RCD` with the optional [`muraw-demosaic`](muraw-demosaic)
-  package, built from source.
+- **Demosaicing**: `BILINEAR`, `EA` and `EA_FAST`, plus `VNG` and `RCD`
+  with the optional [`muraw-demosaic`](muraw-demosaic) package, built
+  from source.
 - **Opcode and color**: Linearization, DNG opcodes, color matrices, and
   tone curves.
 - **macOS**: Built-in renderer or Apple Core Image.
