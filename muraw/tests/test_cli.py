@@ -555,11 +555,13 @@ def test_raw_stage(tmp_path):
 @pytest.mark.parametrize("command", ["raw-stage", "copy", "convert"])
 def test_demosaic_choices_list_vng_and_rcd_only_when_they_run(command):
     """The --demosaic choices name VNG and RCD only when muraw-demosaic is
-    installed with them, and always name the algorithms muraw runs itself."""
+    installed with them, always name the algorithms muraw runs itself, and
+    no longer name OPENCV_EA."""
     result = CliRunner().invoke(cli, ["dng", command, "--help"])
     assert result.exit_code == 0, result.output
-    for name in ("BILINEAR", "EA_FAST", "OPENCV_EA"):
+    for name in ("BILINEAR", "EA_FAST"):
         assert name in result.output
+    assert "OPENCV_EA" not in result.output
     assert ("VNG" in result.output) == HAS_VNG
     assert ("RCD" in result.output) == HAS_RCD
 

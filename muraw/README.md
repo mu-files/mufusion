@@ -8,7 +8,7 @@ Python library for reading, writing, and rendering Adobe DNG (Digital Negative) 
 
 - **DNG Read/Write**: Full support for reading, writing, and modifying Adobe DNG (Digital Negative) files.
 - **RAW Rendering Pipeline**: Complete implementation of DNG rendering pipeline (linearization, demosaicing, opcodes, color correction, tone curves). On macOS can opt between built-in renderer and Core Image renderer.
-- **Multiple Demosaicing Algorithms**: BILINEAR, EA, EA_FAST, OPENCV_EA, and VNG and RCD with the optional muraw-demosaic package
+- **Multiple Demosaicing Algorithms**: BILINEAR, EA, EA_FAST, and VNG and RCD with the optional muraw-demosaic package
 - **XMP Support**: Renderer supports Temperature, Tint, Exposure, Curves, and radial distortion from XMP metadata.
 - **Metadata Handling**: User-friendly TIFF/EXIF/XMP tag handling with automatic type conversion
 - **Compression**: Uncompressed, JPEG, JPEG XL support with multi-core parallel compression for tiled formats
@@ -383,7 +383,6 @@ The following DNG features are not yet implemented:
 - **VNG** (needs [muraw-demosaic](https://github.com/mu-files/mufusion/tree/main/muraw-demosaic)): High quality, slower
 - **EA**: Hamilton–Adams (default for convert / camera RGB)
 - **EA_FAST**: Single-pass axis-pick green + bilinear chroma; faster, lower quality
-- **OPENCV_EA**: OpenCV edge-aware demosaic (comparison / visualization only)
 - **RCD** (needs [muraw-demosaic](https://github.com/mu-files/mufusion/tree/main/muraw-demosaic) built with RCD, GPL-licensed): High quality, slower
 
 VNG and RCD are C extensions in the separate muraw-demosaic package, which you build from source. RCD is licensed under **GPL v3**, which is separate from muraw's BSD-3-Clause license, so muraw-demosaic builds it only once it is enabled; its README says how.

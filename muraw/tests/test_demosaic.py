@@ -32,7 +32,6 @@ def get_available_algorithms():
     algorithms = [
         DemosaicAlgorithm.EA,
         DemosaicAlgorithm.EA_FAST,
-        DemosaicAlgorithm.OPENCV_EA,
     ]
     if HAS_VNG:
         algorithms.insert(0, DemosaicAlgorithm.VNG)

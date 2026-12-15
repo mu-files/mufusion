@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2026 mu-files
-"""``cfa_normalize_raw`` and ``rgb_normalize_raw``."""
+"""``cfa_normalize_raw``, ``rgb_normalize_raw`` and ``cfa_demosaic``."""
 
 from __future__ import annotations
 
@@ -81,3 +81,21 @@ def rgb_normalize_raw(
     ``dtype``.
     """
     return _normalize_raw(catalog.rgb_normalize_raw, x, dtype, attrs)
+
+
+@with_catalog_definition(catalog.cfa_demosaic)
+def cfa_demosaic(x: ArrayLike, /, **attrs: Any) -> Array:
+    """Demosaic the Bayer CFA ``x`` to RGB.
+
+    The keyword arguments are the attrs of the catalog op defined below.
+    ``uint16``, ``float16`` and ``float32`` images run, and a ``uint8``
+    image runs as ``uint16``.
+
+    On the core engine, a ``uint16`` image runs in 16-bit integer
+    arithmetic. There ``bilinear`` and ``ea_fast`` take the mean of two
+    or four codes as OpenCV's Bayer demosaics take it, with a half
+    rounded up, and give OpenCV's result away from the edges. A
+    ``float16`` image runs in float16 arithmetic, of 11 significant bits,
+    on a CPU that has it.
+    """
+    return emit(catalog.cfa_demosaic, x, **attrs)
