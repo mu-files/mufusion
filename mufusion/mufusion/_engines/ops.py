@@ -1872,12 +1872,12 @@ Bayer CFA to RGB. algorithm picks the method (default ea):
   ea        Hamilton–Adams, halo 3. RGB clamped to [0, 1].
   ea_fast   Hamilton–Adams with the green edge test alone: green at
             R and B is the mean of the two greens on the flatter
-            axis, |W - E| against |N - S| (a tie takes vertical),
+            axis, |W - E| against |N - S| (a tie takes horizontal),
             with no colour correction term, and chroma is bilinear;
             equivalent to OpenCV's EA. Halo 1. RGB clamped to [0, 1].
 cfa_pattern names the colours of the 2×2 block at the first sample of
 the input's canvas, so a crop that keeps its parent's canvas keeps its
-parent's pattern.""",
+parent's pattern. The result has the input's dtype.""",
 )
 
 matmul = CatalogOp(
