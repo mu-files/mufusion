@@ -236,13 +236,14 @@ def _as_unit(x):
 @pytest.mark.parametrize("map_spacing", _MAP_SPACINGS)
 @pytest.mark.parametrize("name", _SIXTEEN_BIT_CASES)
 def test_fix_vignette_on_16_bit_samples_matches_reference(name, map_spacing, dtype):
-    """A uint16 or float16 source keeps its dtype. The gain is float32 and
-    each sample is multiplied by it at its dtype. With float16 NEON
-    arithmetic a uint16 code is multiplied by the gain in float16, so a
-    result is within 2^-9 of the reference, relative, and one code;
-    elsewhere in float32 and rounded, within one code. A float16 result
-    is within about two float16 roundings (one of the gain, one of the
-    product)."""
+    """A uint16 or float16 source keeps its dtype, and reads the gain map
+    as float16, the render's 16-bit path. With float16 NEON arithmetic a
+    uint16 code is multiplied by the gain in float16, so a result is
+    within 2^-9 of the reference, relative, and one code; elsewhere in
+    float32 and rounded, within one code. A float16 result is rounded
+    where the map is stored, where the map is interpolated between its
+    points, and where the sample is multiplied; measured, it is within
+    3.5 * 2^-11 of the reference, relative, and the test allows 2^-8."""
     src, attrs, before, after = CASES[name]
     source = _as_dtype(src, dtype)
     x = Array(source)
@@ -265,7 +266,7 @@ def test_fix_vignette_on_16_bit_samples_matches_reference(name, map_spacing, dty
         )
     else:
         np.testing.assert_allclose(
-            got.astype(np.float32), expect, rtol=2.0**-10, atol=2.0**-24
+            got.astype(np.float32), expect, rtol=2.0**-8, atol=2.0**-24
         )
 
 

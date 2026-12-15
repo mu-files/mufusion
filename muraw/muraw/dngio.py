@@ -567,7 +567,9 @@ class DngPage(tifffile.TiffPage):
         return mu.Array(raw_linear)
 
     def get_camera_raw(
-        self, demosaic_algorithm: DemosaicAlgorithm = DemosaicAlgorithm.EA
+        self,
+        demosaic_algorithm: DemosaicAlgorithm = DemosaicAlgorithm.EA,
+        working_dtype: DTypeLike | None = None,
     ) -> mu.Array | None:
         """Extract the camera-space intermediate from a raw page for the rendering pipeline.
 
@@ -585,10 +587,18 @@ class DngPage(tifffile.TiffPage):
 
         Args:
             demosaic_algorithm: Demosaic algorithm to use when the source is CFA.
+            working_dtype: The dtype the image is kept in from linearization
+                to here, ``np.uint16``, ``np.float16`` or ``np.float32``.
+                None, the default, is the dtype of the stored samples, with
+                uint8 as uint16. uint16 and float16 run the engine's 16-bit
+                paths, the demosaic's included. A WarpRectilinear in
+                OpcodeList3 runs in float32, and the image stays float32
+                after it.
 
         Returns:
-            Camera-space ``Array`` (H, W, 3) float32 in [0, 1] for CFA/RGB, or
-            monochrome float32 in [0, 1] for monochrome LINEAR_RAW.
+            Camera-space ``Array`` (H, W, 3) for CFA/RGB, or monochrome for
+            monochrome LINEAR_RAW, in ``working_dtype`` (float32 after a
+            WarpRectilinear), in that dtype's range.
             Returns None if extraction fails.
         """
         # Validate this is a raw page
@@ -611,7 +621,12 @@ class DngPage(tifffile.TiffPage):
             data, cfa_pattern = cfa_result
 
         return raw_render._render_to_camera_space(
-            self, data, self.photometric_name, cfa_pattern, demosaic_algorithm
+            self,
+            data,
+            self.photometric_name,
+            cfa_pattern,
+            demosaic_algorithm,
+            working_dtype,
         )
 
     def decode_to_rgb(
@@ -659,6 +674,7 @@ class DngPage(tifffile.TiffPage):
         strict: bool = True,
         use_xmp: bool = True,
         rendering_params: dict[str, Any] = None,
+        working_dtype: DTypeLike | None = None,
     ) -> mu.Array | None:
         """Render raw DNG page to an RGB ``Array`` with optional XMP adjustments.
 
@@ -680,6 +696,9 @@ class DngPage(tifffile.TiffPage):
             rendering_params: Optional dict to override rendering parameters.
                 See decode_dng() for full list of supported keys.
                 Values in rendering_params override XMP metadata.
+            working_dtype: The dtype the image is kept in from linearization
+                to the output of OpcodeList3; see ``get_camera_raw``. The
+                first color step reads it and computes in float32.
 
         Returns:
             Rendered RGB ``Array`` with shape (H, W, 3) and specified dtype,
@@ -712,7 +731,9 @@ class DngPage(tifffile.TiffPage):
                 f"DNG contains unsupported tags (processing anyway): {', '.join(unsupported)}"
             )
 
-        camera_data = self.get_camera_raw(demosaic_algorithm=demosaic_algorithm)
+        camera_data = self.get_camera_raw(
+            demosaic_algorithm=demosaic_algorithm, working_dtype=working_dtype
+        )
         if camera_data is None:
             logger.error("Failed to extract camera data from DNG")
             return None
@@ -961,6 +982,7 @@ class DngFile(tifffile.TiffFile):
     def get_camera_raw(
         self,
         demosaic_algorithm: DemosaicAlgorithm = DemosaicAlgorithm.EA,
+        working_dtype: DTypeLike | None = None,
     ) -> mu.Array | None:
         """Extract camera-space data from main raw page.
 
@@ -968,13 +990,18 @@ class DngFile(tifffile.TiffFile):
 
         Args:
             demosaic_algorithm: Algorithm for CFA demosaicing
+            working_dtype: The dtype the image is kept in; None, the
+                default, is the dtype of the stored samples, with uint8 as
+                uint16
 
         Returns:
-            Camera-space ``Array`` float32 in [0, 1], or None if extraction fails.
+            Camera-space ``Array`` in ``working_dtype``, or None if
+            extraction fails.
         """
         return self._forward_main_page(
             "get_camera_raw",
             demosaic_algorithm=demosaic_algorithm,
+            working_dtype=working_dtype,
         )
 
     def render_raw(
@@ -985,6 +1012,7 @@ class DngFile(tifffile.TiffFile):
         use_xmp: bool = True,
         rendering_params: dict[str, Any] = None,
         scale: float | None = None,
+        working_dtype: DTypeLike | None = None,
     ) -> mu.Array | None:
         """Render main raw DNG page to an RGB ``Array`` with optional scaling.
 
@@ -1005,6 +1033,8 @@ class DngFile(tifffile.TiffFile):
             scale: Optional scaling factor (e.g., 0.5 for half size). If provided,
                 selects the closest SubIFD pyramid level >= target dimension, then
                 applies final resize with INTER_AREA if needed.
+            working_dtype: The dtype the image is kept in from linearization
+                to the output of OpcodeList3; see ``DngPage.get_camera_raw``.
 
         Returns:
             Rendered RGB ``Array`` or None if rendering fails
@@ -1035,7 +1065,9 @@ class DngFile(tifffile.TiffFile):
             )
 
         # Get camera raw data from render page
-        camera_data = render_page.get_camera_raw(demosaic_algorithm=demosaic_algorithm)
+        camera_data = render_page.get_camera_raw(
+            demosaic_algorithm=demosaic_algorithm, working_dtype=working_dtype
+        )
         if camera_data is None:
             return None
 
@@ -1052,6 +1084,9 @@ class DngFile(tifffile.TiffFile):
                 else:
                     # Downscaling: materialize around OpenCV resize for this PR
                     pre = mu.PerfTimer.step("pre_scale (opencv)")
+                    # cv2.resize takes uint16 and float32, not float16.
+                    if camera_data.dtype == np.float16:
+                        camera_data = camera_data.convert_type("float32")
                     camera_arr = camera_data.realize()
                     camera_arr = cv2.resize(
                         camera_arr, (target_w, target_h), interpolation=cv2.INTER_AREA
@@ -2332,7 +2367,12 @@ def _write_dng_with_params(
             )
 
     camera_raw = raw_render._render_to_camera_space(
-        main_spec.extratags, raw_t, photometric, cfa_pattern, demosaic_algorithm
+        main_spec.extratags,
+        raw_t,
+        photometric,
+        cfa_pattern,
+        demosaic_algorithm,
+        np.float32,
     )
     camera_raw = camera_raw.realize()
     extract_step.close()
@@ -2854,6 +2894,7 @@ def decode_dng(
     rendering_params: dict[str, Any] = None,
     strict: bool = True,
     scale: float = 1.0,
+    working_dtype: DTypeLike | None = None,
 ) -> tuple[mu.Array, "MetadataTags"]:
     """
     Decode a DNG file or page to a ``Array`` with metadata.
@@ -2885,6 +2926,11 @@ def decode_dng(
         scale: Scaling factor for output resolution (e.g., 0.5 for half size). For Core Image
             with DngPage input, scales the raw array before processing. For Python SDK, selects
             optimal pyramid level and applies final scaling.
+        working_dtype: The dtype the Python pipeline keeps the image in from
+            linearization to the output of OpcodeList3, ``np.uint16``,
+            ``np.float16`` or ``np.float32``, or None, the default, for the
+            dtype of the stored samples, with uint8 as uint16; see
+            ``DngPage.get_camera_raw``. Core Image ignores it.
 
     Returns:
         Tuple of (image, metadata):
@@ -2951,6 +2997,7 @@ def decode_dng(
         rendering_params=rendering_params,
         strict=strict,
         scale=scale,
+        working_dtype=working_dtype,
     )
     if result is None:
         raise RuntimeError(f"No main image page found in DNG file: {file}")

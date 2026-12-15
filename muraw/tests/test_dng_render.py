@@ -8,6 +8,7 @@ is correctly parsed and applied during rendering, comparing output against both
 Photoshop-rendered TIFF files and dng_validate output.
 """
 
+import functools
 import logging
 from pathlib import Path
 
@@ -80,6 +81,8 @@ def cli_batch_output_dir(output_dir):
 
 # Test files with thresholds for 4 comparisons:
 # Format: (file_stem, muraw_ps_thresh, ci_ps_thresh, muraw_dngval_thresh, ci_dngval_thresh)
+# muraw_dngval_thresh is one threshold for every working dtype, or a dict of
+# one per working dtype where a dtype needs another.
 # Thresholds >= 1.8% are automatically marked as xfail (expected to fail)
 # Thresholds calculated as: 1.8 if diff >= 1.8 else min(diff * 1.1, 1.79)
 # Note: Small values (0.00, 0.01, 0.02) adjusted +0.01 to avoid floating-point precision issues
@@ -216,44 +219,44 @@ TEST_CASES = [
         "asi676mc_colorpattern_bcurve",
         0.63,
         1.80,
-        0.01,
+        {"uint16": 0.01, "float16": 0.013, "float32": 0.01},
         1.45,
-    ),  # PS: MURAW 0.57%, CI 1.82%; dngval: MURAW 0.00%, CI 1.32%
+    ),  # PS: MURAW 0.57%, CI 1.82%; dngval: MURAW 0.00% (float16 0.0111%), CI 1.32%
     (
         "asi676mc_colorpattern_exposure",
         0.72,
         1.13,
-        0.01,
+        {"uint16": 0.01, "float16": 0.013, "float32": 0.01},
         1.45,
-    ),  # PS: MURAW 0.65%, CI 1.03%; dngval: MURAW 0.00%, CI 1.32%
+    ),  # PS: MURAW 0.65%, CI 1.03%; dngval: MURAW 0.00% (float16 0.0111%), CI 1.32%
     (
         "asi676mc_colorpattern_gcurve",
         0.73,
         1.79,
-        0.01,
+        {"uint16": 0.01, "float16": 0.013, "float32": 0.01},
         1.45,
-    ),  # PS: MURAW 0.66%, CI 1.72%; dngval: MURAW 0.00%, CI 1.32%
+    ),  # PS: MURAW 0.66%, CI 1.72%; dngval: MURAW 0.00% (float16 0.0111%), CI 1.32%
     (
         "asi676mc_colorpattern_none",
         0.77,
         1.80,
-        0.01,
+        {"uint16": 0.01, "float16": 0.013, "float32": 0.01},
         1.45,
-    ),  # PS: MURAW 0.70%, CI 1.85%; dngval: MURAW 0.00%, CI 1.32%
+    ),  # PS: MURAW 0.70%, CI 1.85%; dngval: MURAW 0.00% (float16 0.0111%), CI 1.32%
     (
         "asi676mc_colorpattern_rcurve",
         0.73,
         1.64,
-        0.01,
+        {"uint16": 0.01, "float16": 0.013, "float32": 0.01},
         1.45,
-    ),  # PS: MURAW 0.66%, CI 1.49%; dngval: MURAW 0.00%, CI 1.32%
+    ),  # PS: MURAW 0.66%, CI 1.49%; dngval: MURAW 0.00% (float16 0.0111%), CI 1.32%
     (
         "asi676mc_colorpattern_temp-tint",
         0.89,
         1.80,
-        0.01,
+        {"uint16": 0.01, "float16": 0.013, "float32": 0.01},
         1.45,
-    ),  # PS: MURAW 0.81%, CI 1.85%; dngval: MURAW 0.00%, CI 1.32%
+    ),  # PS: MURAW 0.81%, CI 1.85%; dngval: MURAW 0.00% (float16 0.0111%), CI 1.32%
     (
         "asi676mc_curve",
         1.46,
@@ -500,7 +503,16 @@ def test_coreimage_vs_photoshop(
     assert measured_diff < threshold
 
 
+@functools.lru_cache(maxsize=1)
+def _dng_validate_render(dng_path, output_dir):
+    """dng_validate's render of ``dng_path``, kept for the next working
+    dtype of the same file, which runs right after it."""
+    dngval_base = output_dir / f"{dng_path.stem}_dngvalidate"
+    return run_dng_validate(dng_path, dngval_base, timeout=60, validate=False)
+
+
 @pytest.mark.skipif(not DNG_VALIDATE_PATH.exists(), reason="dng_validate not available")
+@pytest.mark.parametrize("working_dtype", ["uint16", "float16", "float32"])
 @pytest.mark.parametrize(
     "file_stem,muraw_ps_thresh,ci_ps_thresh,muraw_dngval_thresh,ci_dngval_thresh",
     TEST_CASES,
@@ -512,16 +524,21 @@ def test_muraw_vs_dng_validate(
     ci_ps_thresh,
     muraw_dngval_thresh,
     ci_dngval_thresh,
+    working_dtype,
     output_dir,
     request,
 ):
-    """Test MURAW rendering against dng_validate reference."""
+    """Test MURAW rendering against dng_validate reference, in each working
+    dtype. ``muraw_dngval_thresh`` is one threshold for every working dtype,
+    or a dict of a threshold per working dtype."""
     if muraw_dngval_thresh is None:
         pytest.skip(
             f"MURAW vs dng_validate skipped for {file_stem} (shape mismatch or known issue)"
         )
 
     threshold = muraw_dngval_thresh
+    if isinstance(threshold, dict):
+        threshold = threshold[working_dtype]
     if threshold >= 1.8:
         request.applymarker(
             pytest.mark.xfail(reason="MURAW vs dng_validate diff > 1.8%")
@@ -540,13 +557,12 @@ def test_muraw_vs_dng_validate(
             strict=False,
             use_xmp=False,
             rendering_params={"highlight_preserving_exposure": False},
+            working_dtype=working_dtype,
         )
 
     assert muraw_result is not None, f"MURAW rendering failed for {file_stem}"
 
-    # Render with dng_validate
-    dngval_base = output_dir / f"{file_stem}_dngvalidate"
-    dngval_result = run_dng_validate(dng_path, dngval_base, timeout=60, validate=False)
+    dngval_result = _dng_validate_render(dng_path, output_dir)
 
     if dngval_result is None:
         pytest.skip(f"dng_validate failed for {file_stem}")
@@ -562,7 +578,8 @@ def test_muraw_vs_dng_validate(
     measured_diff = stats["mean"]
 
     print(
-        f"\n  [MURAW vs dngval] {file_stem}: diff={measured_diff:.2f}% (threshold={threshold}%)"
+        f"\n  [MURAW vs dngval] {file_stem} {working_dtype}: diff={measured_diff:.2f}% "
+        f"(threshold={threshold}%)"
     )
 
     if measured_diff >= threshold:

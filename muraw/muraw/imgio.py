@@ -329,6 +329,7 @@ def convert_dng(
     rendering_params: dict[str, Any] = None,
     use_coreimage_if_available: bool = False,
     output_format_stream: str = "jpg",
+    working_dtype: DTypeLike | None = None,
 ) -> bool:
     """
     Convert a DNG file or page to an image file or stream with custom rendering parameters.
@@ -354,6 +355,10 @@ def convert_dng(
             Note: Only supported when passing file path/IO/DngFile, not DngPage.
         output_format_stream: Output format for stream output ("jpg", "png", "tiff", etc.)
             Ignored when output is a file path (format determined by extension)
+        working_dtype: The dtype the render keeps the image in from
+            linearization to the output of OpcodeList3, ``np.uint16``,
+            ``np.float16`` or ``np.float32``, or None, the default, for the
+            dtype of the stored samples; see ``decode_dng``.
 
     Returns:
         bool: True if successful, False otherwise
@@ -372,6 +377,7 @@ def convert_dng(
             use_xmp=use_xmp,
             rendering_params=rendering_params,
             strict=strict,
+            working_dtype=working_dtype,
         )
 
         return write_image(image, output, output_format_stream, metadata=metadata)
@@ -394,6 +400,7 @@ def convert_dng_to_stream(
     use_xmp: bool = True,
     rendering_params: dict[str, Any] = None,
     use_coreimage_if_available: bool = False,
+    working_dtype: DTypeLike | None = None,
 ) -> IO[bytes]:
     """
     Encode a DNG file to a BytesIO stream with custom rendering parameters.
@@ -409,6 +416,8 @@ def convert_dng_to_stream(
         use_xmp: Whether to read XMP metadata for rendering defaults
         rendering_params: Optional dict to override rendering parameters
         use_coreimage_if_available: Use Core Image pipeline on macOS if available
+        working_dtype: The dtype the render keeps the image in; see
+            ``decode_dng``
 
     Returns:
         BytesIO: Stream containing encoded image data
@@ -426,6 +435,7 @@ def convert_dng_to_stream(
         rendering_params=rendering_params,
         use_coreimage_if_available=use_coreimage_if_available,
         output_format_stream=output_format_stream,
+        working_dtype=working_dtype,
     )
     stream.seek(0)
     return stream

@@ -94,6 +94,40 @@ def available_demosaic_algorithms() -> list[DemosaicAlgorithm]:
     return algorithms
 
 
+# The dtypes a render can keep the image in from linearization to the output
+# of OpcodeList3. uint16 and float16 run the engine's 16-bit paths; float32
+# is the render before working dtypes.
+WORKING_DTYPES = (np.dtype(np.uint16), np.dtype(np.float16), np.dtype(np.float32))
+
+
+def _full_scale(dtype: DTypeLike) -> float:
+    """The value of a full-scale sample of ``dtype``: the largest code of an
+    integer dtype, and 1 for a float."""
+    dtype = np.dtype(dtype)
+    return float(np.iinfo(dtype).max) if dtype.kind in "ui" else 1.0
+
+
+def _working_dtype(value: DTypeLike | None, stored: DTypeLike) -> np.dtype:
+    """``value`` as one of ``WORKING_DTYPES``, or, when it is None, the
+    dtype of the stored samples ``stored``, with uint8 widened to uint16.
+    ValueError for another dtype."""
+    if value is not None:
+        dtype = np.dtype(value)
+        if dtype not in WORKING_DTYPES:
+            raise ValueError(
+                f"working_dtype must be uint16, float16 or float32, got {dtype}"
+            )
+        return dtype
+    stored = np.dtype(stored)
+    dtype = np.dtype(np.uint16) if stored == np.uint8 else stored
+    if dtype not in WORKING_DTYPES:
+        raise ValueError(
+            f"the stored samples are {stored}, which has no working dtype; "
+            "pass working_dtype as uint16, float16 or float32"
+        )
+    return dtype
+
+
 # =============================================================================
 # Helper Functions
 # =============================================================================
@@ -2682,11 +2716,14 @@ def _apply_gain_map_opcode(x: mu.Array, opcode: dict[str, Any]) -> mu.Array:
     fractions of the image, measured from pixel centers; in canvas pixels
     that is ``origin_h * width - 0.5`` and ``spacing_h * width``.
 
+    A 16-bit ``x`` reads the gains as float16, the gain map's 16-bit path.
+
     SDK ref: dng_gain_map.cpp dng_opcode_GainMap::ProcessArea
     """
     _, _, canvas_width, canvas_height = x.meta.canvas
     area = opcode["area"]
-    gains = mu.Array(np.asarray(opcode["gain_values"], dtype=np.float32))
+    map_dtype = np.float32 if x.meta.dtype == "float32" else np.float16
+    gains = mu.Array(np.asarray(opcode["gain_values"], dtype=map_dtype))
     return mu.apply_gain_map(
         x,
         gains,
@@ -2728,7 +2765,8 @@ def _fix_vignette_opcode(
     The map covers the whole canvas, with a sample at every
     ``map_spacing``-th canvas column and row from 0 to one past the last.
     ``apply_gain_map`` reads only the part of it under ``x``, so the opcode
-    on a crop gives the crop of the opcode on the whole image.
+    on a crop gives the crop of the opcode on the whole image. A 16-bit
+    ``x`` reads the map as float16, the gain map's 16-bit path.
 
     SDK ref: dng_lens_correction.cpp dng_opcode_FixVignetteRadial
     """
@@ -2758,6 +2796,8 @@ def _fix_vignette_opcode(
         spacing_x=float(step),
         spacing_y=float(step),
     )
+    if x.meta.dtype != "float32":
+        gain_map = gain_map.astype(np.float16)
     return mu.apply_gain_map(
         x,
         gain_map,
@@ -2785,8 +2825,13 @@ def apply_opcodes(
 
     Engine-only ops are chained into one lazy graph (caller materializes).
 
+    The opcodes run in ``data``'s dtype, the render's working dtype, except
+    WarpRectilinear, which runs in float32 only: the image becomes float32
+    there, and the opcodes after it run in float32.
+
     Args:
-        data: Image Array (H, W, C), float32, range [0, 1]
+        data: Image Array (H, W, C), uint16, float16 or float32, in the
+              dtype's range; another dtype is converted to float32
         opcodes: List of parsed opcodes from parse_opcode_list
         use_bicubic: If True, use SDK bicubic interpolation for WarpRectilinear;
                      if False, use bilinear (default: True)
@@ -2796,7 +2841,7 @@ def apply_opcodes(
         Processed image as a Array
     """
     x = data
-    if x.meta.dtype != "float32":
+    if x.dtype not in WORKING_DTYPES:
         x = x.convert_type("float32")
     num_channels = x.meta.channels
     if num_channels > 1:
@@ -2844,7 +2889,7 @@ def apply_opcodes(
             radial_per_plane = np.array(radial_list, dtype=np.float64)
             tangential_per_plane = np.array(tangential_list, dtype=np.float64)
             x = mu.warp_rectilinear(
-                x,
+                x.convert_type("float32"),
                 radial_params=radial_per_plane.reshape(-1),
                 num_planes=int(num_planes),
                 num_coeffs=int(radial_per_plane.shape[1]),
@@ -2897,15 +2942,17 @@ def apply_opcodes(
 
 
 def apply_opcodes_cfa(
-    data: mu.Array, opcodes: list[dict[str, Any]], opcode_list_name: str = "CFA"
+    data: mu.Array,
+    opcodes: list[dict[str, Any]],
+    opcode_list_name: str = "CFA",
 ) -> mu.Array:
     """Apply parsed opcodes to CFA data.
 
-    Handles both OpcodeList1 (pre-linearization, uint16) and OpcodeList2
-    (post-linearization, float32).
+    Handles both OpcodeList1 (pre-linearization, the stored samples) and
+    OpcodeList2 (post-linearization, in the working dtype).
 
-    Engine ops (including dtype converts) are chained into one lazy graph
-    (caller materializes).
+    Engine ops are chained into one lazy graph (caller materializes). Every
+    opcode runs in ``data``'s dtype, and the result has that dtype.
 
     DNG Spec:
     - OpcodeList1: Applied to raw CFA sensor data before linearization (uint16)
@@ -2920,36 +2967,30 @@ def apply_opcodes_cfa(
     Args:
         data: CFA Array (H, W)
               - uint16 for OpcodeList1 (raw sensor values)
-              - float32 for OpcodeList2 (linearized [0,1])
+              - the working dtype for OpcodeList2 (linearized, in the
+                dtype's range)
         opcodes: List of parsed opcodes from parse_opcode_list
         opcode_list_name: Name of opcode list for logging (e.g., "OpcodeList1")
 
     Returns:
         Processed CFA Array (same dtype as input)
     """
-    x0 = data
-    if x0.meta.channels != 1:
+    x = data
+    if x.meta.channels != 1:
         logger.error(
-            f"CFA opcodes require mono / CFA (1 channel), got channels={x0.meta.channels}"
+            f"CFA opcodes require mono / CFA (1 channel), got channels={x.meta.channels}"
         )
-        return x0
-
-    want_uint16 = x0.meta.dtype == "uint16"
-    if want_uint16:
-        x = x0 if x0.meta.dtype == "uint16" else x0.convert_type("uint16")
-    else:
-        x = x0 if x0.meta.dtype == "float32" else x0.convert_type("float32")
+        return x
 
     for opcode in opcodes:
         opcode_type = opcode.get("type")
 
         if opcode_type == "FixBadPixelsConstant":
-            if not want_uint16:
+            if x.meta.dtype != np.uint16:
                 logger.warning(
                     "FixBadPixelsConstant requires uint16 input data, skipping"
                 )
                 continue
-            x = x.convert_type("uint16")
             constant = opcode["constant"]
             bayer_phase = opcode["bayer_phase"]
             logger.debug(
@@ -2962,7 +3003,6 @@ def apply_opcodes_cfa(
             )
 
         elif opcode_type == "GainMap":
-            x = x.convert_type("float32")
             area = opcode["area"]
             logger.debug(
                 f"GainMap CFA: area={area}, plane={opcode['plane']}, "
@@ -2978,7 +3018,6 @@ def apply_opcodes_cfa(
             x = _apply_gain_map_opcode(x, opcode)
 
         elif opcode_type == "MapPolynomial":
-            x = x.convert_type("float32")
             area = opcode["area"]
             coefficients = np.asarray(opcode["coefficients"], dtype=np.float32)
             logger.debug(
@@ -3000,7 +3039,6 @@ def apply_opcodes_cfa(
             )
 
         elif opcode_type == "FixVignetteRadial":
-            x = x.convert_type("float32")
             logger.debug(
                 f"FixVignetteRadial CFA: center=({opcode['center_x']:.4f}, "
                 f"{opcode['center_y']:.4f}), coeffs={opcode['coefficients']}"
@@ -3011,8 +3049,6 @@ def apply_opcodes_cfa(
             name = enum_display_name(DngOpcode, opcode["id"])
             logger.warning(f"Skipping unsupported {opcode_list_name} opcode: {name}")
 
-    if want_uint16:
-        x = x.convert_type("uint16")
     return x
 
 
@@ -3902,6 +3938,7 @@ def _linearize(
     tags: "DngPage" | "MetadataTags",
     x: mu.Array,
     photometric: str,
+    working_dtype: np.dtype,
 ) -> mu.Array:
     """Linearize raw sensor data: apply OpcodeList1, normalize, apply OpcodeList2.
 
@@ -3909,9 +3946,11 @@ def _linearize(
         tags: Tag source (raw IFD page or MetadataTags) providing linearization tags.
         x: Raw decoded image Array.
         photometric: Photometric interpretation string ("CFA" or "LINEAR_RAW").
+        working_dtype: The dtype of the result, one of ``WORKING_DTYPES``.
 
     Returns:
-        Normalized float32 Array with opcode lists applied.
+        Normalized Array in ``working_dtype``, in that dtype's range, with
+        the opcode lists applied.
     """
     is_cfa = photometric == "CFA"
     is_linear_raw = photometric == "LINEAR_RAW"
@@ -4030,55 +4069,42 @@ def _linearize(
             mode="crop_reset_canvas",
         )
 
-    # Fast path: trivial normalization (black=0, white=default, no
-    # deltas/LUT, uint16 data) can use convert_type instead
-    is_pure_convert = (
-        samples_per_pixel == 3
-        and x.meta.dtype == "uint16"
-        and black_delta_h is None
-        and black_delta_v is None
-        and (linearization_table is None or len(linearization_table) == 0)
-        and np.all(black_level == 0.0)
-        and np.all(white_level == default_white)
-    )
-
-    if is_pure_convert:
-        normalized = x.convert_type(
-            "float32",
-            src_bits=int(bits_per_sample),
-        )
+    # The normalization sets the working dtype; every op after it keeps it.
+    # On the core engine, cfa_normalize_raw and rgb_normalize_raw scale a
+    # uint8 input to uint16's range before the black and white levels,
+    # which are uint8 codes, apply. astype keeps the codes: the samples
+    # stay 0 to 255, held in uint16, until the normalization. Its white
+    # level is then a uint8 code, 255 by default, so its result fills the
+    # working dtype's range, as for a 16-bit file: a uint16 result is in
+    # 16-bit codes, 0 to 65535.
+    if x.dtype == np.uint8:
+        x = x.astype("uint16")
+    lin = None
+    if linearization_table is not None and len(linearization_table) > 0:
+        lin = np.asarray(linearization_table, dtype=np.int32).reshape(-1)
+    if samples_per_pixel == 1:
+        normalize_raw = mu.cfa_normalize_raw
+    elif samples_per_pixel == 3:
+        normalize_raw = mu.rgb_normalize_raw
     else:
-        # cfa_normalize_raw / rgb_normalize_raw accept uint16 or float32 natively;
-        # widen edge-case dtypes via lazy cast (no rescale).
-        if x.meta.dtype == "uint8":
-            x = x.astype("uint16")
-        elif x.meta.dtype == "float16":
-            x = x.astype("float32")
-        lin = None
-        if linearization_table is not None and len(linearization_table) > 0:
-            lin = np.asarray(linearization_table, dtype=np.int32).reshape(-1)
-        if samples_per_pixel == 1:
-            normalize_raw = mu.cfa_normalize_raw
-        elif samples_per_pixel == 3:
-            normalize_raw = mu.rgb_normalize_raw
-        else:
-            raise ValueError(
-                f"normalize: expected 1 or 3 samples per pixel, got {samples_per_pixel}"
-            )
-        normalized = normalize_raw(
-            x,
-            black_level=np.asarray(black_level, dtype=np.float32).reshape(-1),
-            black_repeat_rows=int(black_repeat_rows),
-            black_repeat_cols=int(black_repeat_cols),
-            white_level=np.asarray(white_level, dtype=np.float32).reshape(-1),
-            black_delta_h=None
-            if black_delta_h is None
-            else np.asarray(black_delta_h, dtype=np.float32).reshape(-1),
-            black_delta_v=None
-            if black_delta_v is None
-            else np.asarray(black_delta_v, dtype=np.float32).reshape(-1),
-            linearization_table=lin,
+        raise ValueError(
+            f"normalize: expected 1 or 3 samples per pixel, got {samples_per_pixel}"
         )
+    normalized = normalize_raw(
+        x,
+        black_level=np.asarray(black_level, dtype=np.float32).reshape(-1),
+        black_repeat_rows=int(black_repeat_rows),
+        black_repeat_cols=int(black_repeat_cols),
+        white_level=np.asarray(white_level, dtype=np.float32).reshape(-1),
+        black_delta_h=None
+        if black_delta_h is None
+        else np.asarray(black_delta_h, dtype=np.float32).reshape(-1),
+        black_delta_v=None
+        if black_delta_v is None
+        else np.asarray(black_delta_v, dtype=np.float32).reshape(-1),
+        linearization_table=lin,
+        dtype=working_dtype,
+    )
 
     opcode_list2 = tags.get_tag("OpcodeList2")
     if opcode_list2 is not None:
@@ -4116,8 +4142,12 @@ def _render_to_camera_space(
     photometric: str,
     cfa_pattern: str | None,
     demosaic_algorithm: "DemosaicAlgorithm",
+    working_dtype: DTypeLike | None,
 ) -> mu.Array:
     """Linearize raw data, demosaic if CFA, apply OpcodeList3 and DefaultCrop.
+
+    The image stays in ``working_dtype`` throughout, the demosaic included,
+    except after a WarpRectilinear, which runs in float32.
 
     Args:
         tags: Tag source (raw IFD page or MetadataTags) providing linearization/opcode tags.
@@ -4125,15 +4155,20 @@ def _render_to_camera_space(
         photometric: Photometric interpretation string ("CFA" or "LINEAR_RAW").
         cfa_pattern: CFA pattern string (e.g. "RGGB"), required if photometric == "CFA".
         demosaic_algorithm: Demosaic algorithm to use when the source is CFA.
+        working_dtype: One of ``WORKING_DTYPES``, or None for the dtype of
+            ``x``, the stored samples, with uint8 as uint16. ValueError for
+            another dtype.
 
     Returns:
-        Camera-space Array: (H, W, 3) float32 in [0, 1] for CFA/RGB, or
-        monochrome (H, W) / (H, W, 1) float32 in [0, 1] for monochrome LINEAR_RAW.
+        Camera-space Array in the working dtype's range: (H, W, 3) for
+        CFA/RGB, or monochrome (H, W) / (H, W, 1) for monochrome LINEAR_RAW.
     """
-    normalized = _linearize(tags, x, photometric)
+    working_dtype = _working_dtype(working_dtype, x.dtype)
+    normalized = _linearize(tags, x, photometric, working_dtype)
 
     if photometric == "CFA":
-        # Bilinear and HA write [0, 1]. VNG/RCD still clip in convert_type.
+        # Bilinear and HA keep the input's range. VNG and RCD may pass it,
+        # so a float result is clipped to 1; an integer one saturates.
         clip = (
             None
             if demosaic_algorithm
@@ -4142,6 +4177,7 @@ def _render_to_camera_space(
                 DemosaicAlgorithm.EA,
                 DemosaicAlgorithm.EA_FAST,
             )
+            or working_dtype.kind != "f"
             else 1.0
         )
         rgb_camera = demosaic(
@@ -4149,7 +4185,6 @@ def _render_to_camera_space(
             cfa_pattern,
             algorithm=demosaic_algorithm,
             clip_max=clip,
-            dst_dtype="float32",
         )
     else:
         rgb_camera = normalized
@@ -4395,9 +4430,13 @@ def _render_camera_rgb(
         # =====================================================================
         # SDK ref: dng_render.cpp lines 912-913
         # fCameraToRGB = ProPhoto.MatrixFromPCS() * CameraToPCS()
+        # rgb_camera is in its dtype's range, so camera_white is scaled to
+        # it and the matrix scales the result back to [0, 1]. The result is
+        # float32 whatever rgb_camera's dtype is.
+        full_scale = _full_scale(rgb_camera.dtype)
         rgb_prophoto = mu.clip(
-            mu.minimum(rgb_camera, camera_white.astype(np.float32))
-            @ camera_to_prophoto.astype(np.float32).T,
+            mu.minimum(rgb_camera, (camera_white * full_scale).astype(np.float32))
+            @ (camera_to_prophoto / full_scale).astype(np.float32).T,
             0,
             1,
         )
@@ -4788,7 +4827,7 @@ def _render_camera_monochrome(
 
     Args:
         ifd0_tags: IFD0 tags source (contains rendering parameters)
-        mono_camera: Monochrome linear Array (H, W, 1) float32 in [0, 1]
+        mono_camera: Monochrome linear Array (H, W, 1) in its dtype's range
         output_dtype: Output element type.
         raw_ifd_tags: Optional raw IFD tags (for tags that may be on raw IFD)
         rendering_params: Optional rendering parameter overrides
@@ -4865,7 +4904,7 @@ def _render_camera_monochrome(
                 shadow_scale,
                 default_black_render,
                 highlight_preserving_exposure,
-                camera_space_data=mono_camera_arr,
+                camera_space_data=mono_camera_arr / _full_scale(mono_camera_arr.dtype),
             )
             mono_camera = mu.Array(mono_camera_arr)
             lut_step.close()
