@@ -488,7 +488,9 @@ def resize(
     Each channel and each frame is resampled the same way. The result has
     the input's dtype; an integer result is rounded and saturated. On the
     core engine, a ``uint16`` bilinear resize, and an area resize of
-    ``uint16`` that grows an axis, run in 16-bit fixed point.
+    ``uint16`` that grows an axis, run in 16-bit fixed point, and the same
+    resizes of ``float16`` run in float16 arithmetic, of 11 significant
+    bits, on a CPU that has it.
 
     Differences from ``cv2.resize``: ``size`` is ``(rows, cols)``, not
     ``(width, height)``. ``"nearest"`` is ``INTER_NEAREST_EXACT``, not
