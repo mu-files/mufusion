@@ -16,6 +16,11 @@ import mufusion as mu
 from mufusion._array import Array
 
 DTYPES = (np.uint8, np.uint16, np.float16, np.float32)
+
+# The most a uint16 bilinear resize, or an area resize that grows an axis,
+# differs from the exact result rounded, in codes, on the inputs of these
+# tests. On the core engine it runs in 16-bit fixed point.
+UINT16_GROW_CODES = 3
 MODES = ("reflect", "symmetric", "edge", "constant")
 
 
@@ -258,12 +263,18 @@ def _auto_filters(input_shape, size, scale=None):
     return tuple(_area_taps if axis < 1 else _bilinear_taps for axis in scales)
 
 
-def _assert_bilinear_close(got, expected):
-    """Integers within 1, float16 and float32 within their rounding."""
+def _grow_codes(dtype):
+    """How many codes an integer resize that grows an axis may differ by."""
+    return UINT16_GROW_CODES if np.dtype(dtype) == np.uint16 else 1
+
+
+def _assert_bilinear_close(got, expected, codes=1):
+    """Integers within ``codes``, float16 and float32 within their
+    rounding."""
     assert got.dtype == expected.dtype
     if got.dtype.kind in "iu":
         diff = np.abs(got.astype(np.int64) - expected.astype(np.int64))
-        assert diff.max() <= 1
+        assert diff.max() <= codes
     elif got.dtype == np.float16:
         np.testing.assert_allclose(got, expected, rtol=2e-3, atol=1e-3)
     else:
@@ -475,7 +486,7 @@ def test_bilinear_of_every_dtype_rounds_to_its_dtype(dtype, mode):
         mode,
         constant_values=7 if np.dtype(dtype).kind == "u" else 0.25,
     )
-    _assert_bilinear_close(got, expected)
+    _assert_bilinear_close(got, expected, _grow_codes(dtype))
 
 
 def test_bilinear_of_channels_first():
@@ -566,8 +577,10 @@ def test_auto_shrinks_by_area_and_grows_by_bilinear(mode, size, scale):
 def test_area_of_every_dtype_rounds_to_its_dtype(dtype, size):
     x = _image((9, 11, 3), dtype)
     got = mu.resize(Array(x), size, interpolation="area").realize()
-    filters = TWO_TAP if max(size[0] / 9, size[1] / 11) > 1 else AREA
-    _assert_bilinear_close(got, _filtered_reference(x, size, filters))
+    grows = max(size[0] / 9, size[1] / 11) > 1
+    filters = TWO_TAP if grows else AREA
+    codes = _grow_codes(dtype) if grows else 1
+    _assert_bilinear_close(got, _filtered_reference(x, size, filters), codes)
 
 
 def test_area_of_channels_first():
@@ -717,13 +730,15 @@ def test_a_large_area_shrink_matches_opencv_area(dtype, size):
 
 def _assert_area_matches_opencv(x, size):
     """``mu.resize`` of ``x`` to ``size`` by area is ``cv2.INTER_AREA``,
-    within 1 for an integer dtype and 1e-3 for float32."""
+    within 1 for an integer dtype, ``_grow_codes`` where an axis grows,
+    and 1e-3 for float32."""
     cv2 = pytest.importorskip("cv2")
     got = mu.resize(Array(x), size, interpolation="area").realize()
     expected = cv2.resize(x, (size[1], size[0]), interpolation=cv2.INTER_AREA)
     assert got.dtype == expected.dtype
     if x.dtype.kind == "u":
+        grows = size[0] > x.shape[0] or size[1] > x.shape[1]
         diff = np.abs(got.astype(np.int64) - expected.astype(np.int64))
-        assert diff.max() <= 1
+        assert diff.max() <= (_grow_codes(x.dtype) if grows else 1)
     else:
         np.testing.assert_allclose(got, expected, rtol=0, atol=1e-3)

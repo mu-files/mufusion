@@ -486,7 +486,9 @@ def resize(
     the canvas. ``constant_values`` is one value or one per channel.
 
     Each channel and each frame is resampled the same way. The result has
-    the input's dtype; an integer result is rounded and saturated.
+    the input's dtype; an integer result is rounded and saturated. On the
+    core engine, a ``uint16`` bilinear resize, and an area resize of
+    ``uint16`` that grows an axis, run in 16-bit fixed point.
 
     Differences from ``cv2.resize``: ``size`` is ``(rows, cols)``, not
     ``(width, height)``. ``"nearest"`` is ``INTER_NEAREST_EXACT``, not
