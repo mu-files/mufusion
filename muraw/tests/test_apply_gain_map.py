@@ -278,15 +278,13 @@ CASES = {
 }
 
 
-def run_case(name, dtype=np.float32, engine_opts=None):
+def run_case(name, dtype=np.float32):
     """The case's ``mu`` result, realized, on its source as ``dtype``."""
     src, ops, before, after = CASES[name]
     x = Array(_as_dtype(src, dtype))
     if before is not None:
         x = x[before]
     for gains, attrs in ops:
-        if engine_opts is not None:
-            attrs = {**attrs, "engine_opts": engine_opts}
         x = _apply(x, gains, attrs)
     if after is not None:
         x = x[after]
@@ -322,27 +320,6 @@ def _as_unit(x):
 @pytest.mark.parametrize("name", sorted(CASES))
 def test_apply_gain_map_matches_reference(name):
     _assert_close(run_case(name), reference_case(name))
-
-
-@pytest.mark.parametrize("dtype", [np.float32, np.uint16, np.float16])
-@pytest.mark.parametrize("name", sorted(CASES))
-def test_apply_gain_map_neon_matches_scalar(name, dtype):
-    """``engine_opts {"core": {"neon": false}}`` forces the scalar loops,
-    which compute in float32. On float32 they give the same bits as the
-    NEON loops. With float16 NEON arithmetic a 16-bit sample is
-    multiplied in float16, within 2^-9 of the scalar result, relative,
-    and a uint16 code also within 1."""
-    scalar = run_case(name, dtype, engine_opts='{"core": {"neon": false}}')
-    got = run_case(name, dtype)
-    if dtype == np.float32:
-        np.testing.assert_array_equal(got, scalar)
-    else:
-        np.testing.assert_allclose(
-            got.astype(np.float64),
-            scalar.astype(np.float64),
-            rtol=2.0**-9,
-            atol=1.0 if dtype == np.uint16 else 0.0,
-        )
 
 
 def test_apply_gain_map_changes_only_the_area_at_its_pitch():

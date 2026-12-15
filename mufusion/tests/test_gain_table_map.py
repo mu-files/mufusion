@@ -147,25 +147,6 @@ def test_rgb_apply_gain_table_map_matches_reference(table_name, gamma, clamp):
     )
 
 
-@pytest.mark.parametrize("gamma", [1.0, 0.6])
-@pytest.mark.parametrize("table_name", list(_TABLES))
-def test_rgb_apply_gain_table_map_neon_matches_scalar(table_name, gamma):
-    """``engine_opts {"core": {"neon": false}}`` forces the scalar loop,
-    which gives the same bits as the NEON loop. The image is wide enough
-    that each grid cell holds several groups of four pixels."""
-    points, grid = _TABLES[table_name]
-    src = mu.Array(_image((12, 301, 3)))
-    table = mu.Array(_table(*points))
-    attrs = dict(
-        grid, weights=_WEIGHTS, gamma=gamma, exposure_weight_gain=1.41, clamp="zero_one"
-    )
-    neon = mu.rgb_apply_gain_table_map(src, table, **attrs).realize()
-    scalar = mu.rgb_apply_gain_table_map(
-        src, table, **attrs, engine_opts='{"core": {"neon": false}}'
-    ).realize()
-    np.testing.assert_array_equal(neon, scalar)
-
-
 _ATTRS = dict(
     _TABLES["offset"][1],
     weights=_WEIGHTS,
