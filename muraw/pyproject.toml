@@ -7,7 +7,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "muraw"
-version = "0.1.20261213.1923"
+version = "0.1.20261215.2016"
 description = "DNG and raw image processing utilities"
 authors = [{name = "mu-files", email = "info@mu-files.com"}]
 readme = "README.md"
@@ -37,7 +37,7 @@ dependencies = [
     "click",                            # 122 KB
     "defusedxml",                       # 25 KB
     "imagecodecs>=2026.3.6",            # 13 MB
-    "mufusion>=0.1.20261213.1923",
+    "mufusion>=0.1.20261215.2016",
     "numpy>=2",                         # 5.1 MB
     "opencv-python-headless",           # 46 MB
     "setproctitle",                     # 13 KB
