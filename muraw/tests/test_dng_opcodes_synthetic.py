@@ -102,6 +102,13 @@ SDK_UINT16_TOLERANCE = 1 / 65535
 # one code more.
 MU_UINT16_GAIN_TOLERANCE = 2.0**-9
 
+# The same for a MapPolynomial in OpcodeList1 on a uint16 CFA. On a CPU
+# with NEON, the core engine maps a uint16 code in 16-bit fixed point, with
+# as many fraction bits as the set's partial sums leave: 15 for degree 1's
+# set and 14 for degree 3's, whose magnitudes sum to 1.75. Measured, the
+# result is within 6 codes of the spec, and the test allows 2**-13, 8 codes.
+MU_UINT16_POLYNOMIAL_TOLERANCE = 2.0**-13
+
 
 @dataclass(frozen=True)
 class MapPolynomial:
@@ -973,6 +980,17 @@ def _gains_uint16_codes(case):
     )
 
 
+def _maps_uint16_codes(case):
+    """Whether muraw runs ``case``'s polynomial on uint16 codes: a
+    MapPolynomial in OpcodeList1 of a uint16 CFA, which runs on the stored
+    samples."""
+    return (
+        case.opcode_list == "OpcodeList1"
+        and case.dtype == "uint16"
+        and any(isinstance(op, MapPolynomial) for op in case.opcodes)
+    )
+
+
 @pytest.mark.parametrize("case", [pytest.param(c, id=_label(c)) for c in CASES])
 def test_muraw_matches_the_spec(case, out_dir):
     """muraw matches the spec as it computes it by design; for
@@ -986,6 +1004,8 @@ def test_muraw_matches_the_spec(case, out_dir):
     tolerance = 4e-6 + (1 / 65535 if case.opcode_list == "OpcodeList1" else 0)
     if _gains_uint16_codes(case):
         tolerance = MU_UINT16_GAIN_TOLERANCE
+    elif _maps_uint16_codes(case):
+        tolerance = MU_UINT16_POLYNOMIAL_TOLERANCE
     matches = measured <= tolerance
     text = (
         f"matches (max {measured:.1e})" if matches else f"differs: max {measured:.3g}"
