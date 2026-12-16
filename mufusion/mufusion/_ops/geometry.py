@@ -443,7 +443,7 @@ def resize(
     *,
     scale: Any = None,
     interpolation: str = "auto",
-    mode: str = "reflect",
+    mode: str = "edge",
     constant_values: Any = 0,
 ) -> "Array":
     """Resample the rows and columns of a 2D image.
@@ -480,10 +480,11 @@ def resize(
     ``image`` itself.
 
     A read past the edge of the image takes the pad ``mode``, as
-    ``np.pad`` computes it: ``"reflect"``, ``"symmetric"``, ``"edge"`` or
-    ``"constant"``. A crop that keeps its parent's canvas, such as a
-    ``mu.Array.window``, reads the parent's pixels past its edge and pads past
-    the canvas. ``constant_values`` is one value or one per channel.
+    ``np.pad`` computes it: ``"edge"``, the default, as OpenCV reads past
+    the edge, ``"reflect"``, ``"symmetric"`` or ``"constant"``. A crop
+    that keeps its parent's canvas, such as a ``mu.Array.window``, reads
+    the parent's pixels past its edge and pads past the canvas.
+    ``constant_values`` is one value or one per channel.
 
     Each channel and each frame is resampled the same way. The result has
     the input's dtype; an integer result is rounded and saturated. On the
@@ -495,10 +496,9 @@ def resize(
 
     Differences from ``cv2.resize``: ``size`` is ``(rows, cols)``, not
     ``(width, height)``. ``"nearest"`` is ``INTER_NEAREST_EXACT``, not
-    ``INTER_NEAREST``. OpenCV reads past the edge as ``"edge"``. With
-    ``fx`` and ``fy`` alone OpenCV rounds the output size to nearest and
+    ``INTER_NEAREST``. With ``fx`` and ``fy`` alone OpenCV rounds the output size to nearest and
     keeps the factors for the mapping, and with ``dsize`` set it ignores
-    them. ``"bilinear"`` with ``mode="edge"`` is ``INTER_LINEAR``. OpenCV's
+    them. ``"bilinear"`` in the default ``mode`` is ``INTER_LINEAR``. OpenCV's
     ``INTER_AREA`` drops a part of a source pixel smaller than 1e-3 from
     an average, which moves a float32 result by up to about 1e-3 of a
     sample; past the edge of the image it averages only the part of the

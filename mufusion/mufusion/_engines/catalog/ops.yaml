@@ -1396,7 +1396,7 @@ ops:
   #
   # A sample read outside the source's readable rect (its canvas when its
   # oob_valid is true, else the source itself) takes the pad in mode,
-  # reflect when absent, as the pad op computes it; constant fills with
+  # edge when absent, as the pad op computes it; constant fills with
   # constant_values, one value or one per channel (one per frame on a
   # (C, H, W) array), 0 when absent. The result has the source's dtype; an
   # integer result is rounded to nearest and saturated.

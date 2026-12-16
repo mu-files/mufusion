@@ -1032,7 +1032,8 @@ class DngFile(tifffile.TiffFile):
             rendering_params: Optional dict to override rendering parameters
             scale: Optional scaling factor (e.g., 0.5 for half size). If provided,
                 selects the closest SubIFD pyramid level >= target dimension, then
-                applies final resize with INTER_AREA if needed.
+                resizes it to the target if needed, by area on an axis that
+                shrinks and bilinear on one that grows.
             working_dtype: The dtype the image is kept in from linearization
                 to the output of OpcodeList3; see ``DngPage.get_camera_raw``.
 
@@ -1082,17 +1083,9 @@ class DngFile(tifffile.TiffFile):
                 if render_w < target_w and render_h < target_h:
                     scale_needed = True
                 else:
-                    # Downscaling: materialize around OpenCV resize for this PR
-                    pre = mu.PerfTimer.step("pre_scale (opencv)")
-                    # cv2.resize takes uint16 and float32, not float16.
-                    if camera_data.dtype == np.float16:
-                        camera_data = camera_data.convert_type("float32")
-                    camera_arr = camera_data.realize()
-                    camera_arr = cv2.resize(
-                        camera_arr, (target_w, target_h), interpolation=cv2.INTER_AREA
-                    )
-                    camera_data = mu.Array(camera_arr)
-                    pre.close()
+                    # A shrink on at least one axis: area where an axis
+                    # shrinks, bilinear where it grows.
+                    camera_data = mu.resize(camera_data, (target_h, target_w))
 
         # Branch based on monochrome vs color
         # use main_page for raw_ifd in case there is a PGTM
@@ -1131,13 +1124,7 @@ class DngFile(tifffile.TiffFile):
             if orientation in (Orientation.ROTATE_90_CW, Orientation.ROTATE_270_CW):
                 final_w, final_h = final_h, final_w
 
-            post = mu.PerfTimer.step("post_scale (opencv)")
-            rendered_arr = rendered_image.realize()
-            rendered_arr = cv2.resize(
-                rendered_arr, (final_w, final_h), interpolation=cv2.INTER_LINEAR
-            )
-            rendered_image = mu.Array(rendered_arr)
-            post.close()
+            rendered_image = mu.resize(rendered_image, (final_h, final_w))
 
         return rendered_image
 
@@ -2386,9 +2373,8 @@ def _write_dng_with_params(
             h, w = camera_raw.shape[:2]
             new_h, new_w = int(h * scale), int(w * scale)
 
-            camera_raw = cv2.resize(
-                camera_raw, (new_w, new_h), interpolation=cv2.INTER_LINEAR
-            )
+            # Area where an axis shrinks, bilinear where it grows.
+            camera_raw = mu.resize(camera_raw, (new_h, new_w)).realize()
             step.close()
 
         if isinstance(main_spec, IfdPageSpec):

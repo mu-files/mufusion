@@ -9,6 +9,8 @@ also compared with ``cv2.INTER_NEAREST_EXACT``, and ``bilinear`` with
 
 from __future__ import annotations
 
+import inspect
+
 import numpy as np
 import pytest
 
@@ -22,6 +24,9 @@ DTYPES = (np.uint8, np.uint16, np.float16, np.float32)
 # tests. On the core engine it runs in 16-bit fixed point.
 UINT16_GROW_CODES = 3
 MODES = ("reflect", "symmetric", "edge", "constant")
+# The pad mode of a call to mu.resize that passes none, which the
+# references below take when they are given none.
+DEFAULT_MODE = inspect.signature(mu.resize).parameters["mode"].default
 
 
 def _image(shape, dtype=np.float32):
@@ -57,7 +62,7 @@ def _reference(
     readable,
     size,
     scale=None,
-    mode="reflect",
+    mode=DEFAULT_MODE,
     constant_values=0,
     channel_axis=None,
     window=None,
@@ -111,7 +116,7 @@ def _bilinear_indices(input_len, output_len, scale, mode, first, readable_len):
 
 
 def _bilinear_reference(
-    readable, size, scale=None, mode="reflect", constant_values=0, window=None
+    readable, size, scale=None, mode=DEFAULT_MODE, constant_values=0, window=None
 ):
     """Bilinear resize, in float64, of the window ``(top, left, rows,
     cols)`` of ``readable``, channels last, as ``_reference`` reads it.
@@ -236,7 +241,7 @@ def _filtered_reference(
     size,
     filters,
     scale=None,
-    mode="reflect",
+    mode=DEFAULT_MODE,
     constant_values=0,
     window=None,
 ):
@@ -690,10 +695,11 @@ def test_nearest_matches_opencv_nearest_exact(dtype, size):
 
 @pytest.mark.parametrize("dtype", [np.uint8, np.float32])
 @pytest.mark.parametrize("size", [(3, 4), (13, 17), (5, 31), (100, 3)])
-def test_bilinear_with_edge_matches_opencv_linear(dtype, size):
+def test_bilinear_matches_opencv_linear(dtype, size):
+    """In the default mode, ``edge``, as OpenCV reads past the edge."""
     cv2 = pytest.importorskip("cv2")
     x = _image((37, 29, 3), dtype)
-    got = mu.resize(Array(x), size, interpolation="bilinear", mode="edge").realize()
+    got = mu.resize(Array(x), size, interpolation="bilinear").realize()
     expected = cv2.resize(x, (size[1], size[0]), interpolation=cv2.INTER_LINEAR)
     _assert_bilinear_close(got, expected)
 
