@@ -254,23 +254,30 @@ def sdk_render(path):
 
 
 def mu_stage(path, stage):
-    """muraw's image of ``path`` at the same stage as ``sdk_stage``."""
+    """muraw's image of ``path`` at the same stage as ``sdk_stage``, in a
+    float32 render, which computes each opcode as its definition does."""
     with DngFile(path) as dng:
         page = dng.get_main_page()
         if stage == 3:
-            return np.squeeze(_unit(page.get_camera_raw().realize()))
+            camera = page.get_camera_raw(working_dtype=np.float32)
+            return np.squeeze(_unit(camera.realize()))
         if page.is_cfa:
             data, _ = page.get_cfa()
         else:
             data = page.get_linear_raw()
-        stage2 = raw_render._linearize(page, data, page.photometric_name)
+        stage2 = raw_render._linearize(
+            page, data, page.photometric_name, np.dtype(np.float32)
+        )
         return np.squeeze(_unit(stage2.realize()))
 
 
 def mu_render(path, rendering_params=None):
+    """muraw's 16-bit render of ``path``, in a float32 render."""
     with DngFile(path) as dng:
         rendered = dng.render_raw(
-            output_dtype=np.uint16, rendering_params=rendering_params
+            output_dtype=np.uint16,
+            rendering_params=rendering_params,
+            working_dtype=np.float32,
         )
         return _unit(rendered.realize())
 

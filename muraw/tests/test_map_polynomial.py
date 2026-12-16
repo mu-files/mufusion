@@ -114,6 +114,24 @@ def _reference(
     return out
 
 
+# The MapPolynomial of the Sony DSC-RX100M7 LinearRaw test file: a degree 3
+# set for each plane of its RGB image.
+_CAMERA_SETS = [
+    0.0,
+    0.0070564356,
+    0.0,
+    0.10584653,
+    0.0,
+    0.015713505,
+    0.0,
+    0.23570259,
+    0.0,
+    0.009957838,
+    0.0,
+    0.14936757,
+]
+
+
 def _attrs(
     degree=3,
     *,
@@ -429,3 +447,29 @@ def test_map_polynomial_rejects_too_few_coefficients():
     attrs = _attrs(3, coefficients=[0.0, 1.0])
     with pytest.raises(RuntimeError):
         _mi_map_polynomial(Array(_image((_HEIGHT, _WIDTH, 3))), attrs).realize()
+
+
+def _stored(values, dtype):
+    """``values``, from 0 to 1, as samples of ``dtype``, stored as
+    ``convert_dtype`` stores them."""
+    if dtype == np.uint16:
+        return np.round(np.clip(values, 0.0, 1.0) * 65535).astype(np.uint16)
+    return values.astype(np.float16)
+
+
+@pytest.mark.parametrize("dtype", [np.uint16, np.float16])
+def test_map_polynomial_16_bit_precision(dtype):
+    """At precision "high" a 16-bit image gives the float32 polynomial of
+    its samples, stored in its dtype. At "default", which on the core
+    engine runs a uint16 image in fixed point and a float16 image in
+    float16 arithmetic, it stays within 2 codes, or 2**-11, of that on the
+    camera's sets; both bounds were measured on these inputs."""
+    src = _stored(_image((_HEIGHT, _WIDTH, 3)), dtype)
+    attrs = _attrs(3, coefficients=_CAMERA_SETS)
+    unit = src.astype(np.float32) / (65535 if dtype == np.uint16 else 1)
+    want = _stored(_reference(unit, **attrs), dtype).astype(np.float32)
+    step = 1.0 if dtype == np.uint16 else 2.0**-11
+    for precision, bound in (("high", step), ("default", 2 * step)):
+        got = mu.map_polynomial(Array(src), precision=precision, **attrs).realize()
+        assert got.dtype == dtype
+        np.testing.assert_allclose(got.astype(np.float32), want, rtol=0, atol=bound)

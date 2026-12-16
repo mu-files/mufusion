@@ -3020,6 +3020,16 @@ map_polynomial = CatalogOp(
   },
   {
     "count": 1,
+    "key": "precision",
+    "optional": true,
+    "type": "string",
+    "values": {
+      "default": 0,
+      "high": 1
+    }
+  },
+  {
+    "count": 1,
     "key": "engine_opts",
     "optional": true,
     "type": "string"
@@ -3036,7 +3046,16 @@ corner, on planes start_plane .. start_plane + num_planes - 1, become
 c0 + c1 x + ... + c_degree x^degree clamped to [-1, 1]. coefficients
 holds degree + 1 values for every plane, or num_planes * (degree + 1),
 one set per plane. A plane is a channel, or a frame of a (C, H, W)
-array.""",
+array.
+
+x is the sample converted to float32 as convert_dtype converts it,
+and the result is converted back to the sample's dtype the same way.
+
+precision is default when it is not set. With default, an engine may
+evaluate the polynomial at a lower precision than float32, for an
+image of any dtype, a float32 one's included, so the result may
+differ from the float32 polynomial; how far is documented with each
+engine. With high, the polynomial is evaluated in float32.""",
 )
 
 cfa_fix_bad_pixels_constant = CatalogOp(

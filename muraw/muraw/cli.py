@@ -1040,6 +1040,15 @@ def dng_copy(
     show_default=True,
     help="Demosaic algorithm",
 )
+@click.option(
+    "--working-dtype",
+    type=click.Choice(["uint16", "float16", "float32"]),
+    default=None,
+    help=(
+        "Dtype of the image from linearization to the output of OpcodeList3 "
+        "[default: the dtype of the stored samples, with uint8 as uint16]"
+    ),
+)
 def dng_convert(
     input_file,
     output_file,
@@ -1052,6 +1061,7 @@ def dng_convert(
     no_xmp,
     use_coreimage,
     demosaic_algorithm,
+    working_dtype,
 ):
     """Convert DNG file to image file (.tif, .jpg, .png, .jxl) with processing options."""
     import numpy as np
@@ -1061,6 +1071,9 @@ def dng_convert(
     from .dngio import DngFile
     from .imgio import convert_dng
     from .tiff_metadata import Orientation
+
+    if working_dtype is not None:
+        working_dtype = np.dtype(working_dtype)
 
     # Map bit depth to numpy dtype
     output_dtype = np.uint16 if bit_depth == "16" else np.uint8
@@ -1125,6 +1138,7 @@ def dng_convert(
                     use_xmp=not no_xmp,
                     rendering_params=params,
                     use_coreimage_if_available=use_coreimage,
+                    working_dtype=working_dtype,
                 )
 
                 if not success:

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2026 mu-files
-"""``cfa_normalize_raw``, ``rgb_normalize_raw`` and ``cfa_demosaic``."""
+"""``cfa_normalize_raw``, ``rgb_normalize_raw``, ``cfa_demosaic`` and
+``map_polynomial``."""
 
 from __future__ import annotations
 
@@ -99,3 +100,31 @@ def cfa_demosaic(x: ArrayLike, /, **attrs: Any) -> Array:
     on a CPU that has it.
     """
     return emit(catalog.cfa_demosaic, x, **attrs)
+
+
+@with_catalog_definition(catalog.map_polynomial)
+def map_polynomial(x: ArrayLike, /, **attrs: Any) -> Array:
+    """Apply a DNG MapPolynomial to ``x``.
+
+    The keyword arguments are the attrs of the catalog op defined below.
+    ``uint16``, ``float16`` and ``float32`` images run.
+
+    ``precision`` is ``"default"`` or ``"high"``. On the core engine,
+    ``"high"``, and a ``float32`` image at either, evaluates the
+    polynomial in float32. ``"default"`` trades precision for speed on
+    16-bit images, in an area whose every pixel changes in all its
+    samples at a column pitch of 1, on an image of one to four channels or
+    with one coefficient set:
+
+    - a ``uint16`` image, where the CPU has NEON, runs in 16-bit fixed
+      point: x is read with 15 bits, and each set's coefficients and
+      partial sums are held with the most fraction bits that hold them,
+      15 where the magnitudes of its coefficients sum to less than 1, and
+      at least 12. Where a set's magnitudes sum to about 8 or more, the
+      image runs in float32;
+    - a ``float16`` image, on a CPU with float16 arithmetic, runs in
+      float16 arithmetic, of 11 significant bits.
+
+    Other areas run in float32.
+    """
+    return emit(catalog.map_polynomial, x, **attrs)
