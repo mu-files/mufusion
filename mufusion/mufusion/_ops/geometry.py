@@ -490,7 +490,8 @@ def resize(
     core engine, a ``uint16`` bilinear resize, and an area resize of
     ``uint16`` that grows an axis, run in 16-bit fixed point, and the same
     resizes of ``float16`` run in float16 arithmetic, of 11 significant
-    bits, on a CPU that has it.
+    bits, on a CPU that has it, as does an area resize of ``float16``
+    whose every axis keeps its size or shrinks by exactly 2 or 4.
 
     Differences from ``cv2.resize``: ``size`` is ``(rows, cols)``, not
     ``(width, height)``. ``"nearest"`` is ``INTER_NEAREST_EXACT``, not
